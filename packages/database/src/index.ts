@@ -22,9 +22,33 @@ export const MIGRATIONS_DIR =
   resolve(here, "../drizzle");
 
 export type DbOptions =
-  | { kind: "postgres"; url: string }
+  | {
+      kind: "postgres";
+      url: string;
+      /** "verify" checks the certificate (against `ca` if given); "require" encrypts only; "disable" is local-only. */
+      ssl?: "verify" | "require" | "disable";
+      ca?: string;
+      poolMax?: number;
+    }
   | { kind: "pglite"; dir: string }
   | { kind: "memory" };
+
+/**
+ * Builds node-postgres TLS options. sslmode/sslrootcert in the URL are removed so they cannot
+ * silently override (or weaken) the explicit setting.
+ */
+export function postgresConnection(opts: Extract<DbOptions, { kind: "postgres" }>) {
+  const url = new URL(opts.url);
+  for (const p of ["sslmode", "sslrootcert", "sslcert", "sslkey", "ssl"]) url.searchParams.delete(p);
+  const mode = opts.ssl ?? "verify";
+  const ssl =
+    mode === "disable"
+      ? false
+      : mode === "require"
+        ? { rejectUnauthorized: false }
+        : { rejectUnauthorized: true, ...(opts.ca ? { ca: opts.ca } : {}) };
+  return { connectionString: url.toString(), ssl, max: opts.poolMax ?? 5 };
+}
 
 /**
  * Opens a database and applies pending migrations.
@@ -36,9 +60,23 @@ export async function openDatabase(opts: DbOptions): Promise<DbHandle> {
     const { default: pg } = await import("pg");
     const { drizzle } = await import("drizzle-orm/node-postgres");
     const { migrate } = await import("drizzle-orm/node-postgres/migrator");
-    const pool = new pg.Pool({ connectionString: opts.url, max: 10 });
+    const pool = new pg.Pool({ ...postgresConnection(opts), idleTimeoutMillis: 30_000, connectionTimeoutMillis: 15_000 });
+    // A dropped idle connection (pooler restart, network blip) must not crash the process.
+    pool.on("error", (err) => console.error("postgres pool error:", err.message));
     const db = drizzle(pool, { schema });
-    await migrate(db, { migrationsFolder: MIGRATIONS_DIR });
+    try {
+      await migrate(db, { migrationsFolder: MIGRATIONS_DIR });
+    } catch (e) {
+      await pool.end().catch(() => {});
+      // Drizzle wraps driver errors; surface the root cause (e.g. TLS or auth failure) in logs.
+      let root: unknown = e;
+      while (root instanceof Error && root.cause) root = root.cause;
+      const msg = root instanceof Error ? root.message : String(root);
+      const hint = /self[- ]signed|certificate/i.test(msg)
+        ? " Hint: set DATABASE_CA_CERT to your provider's CA certificate (Supabase: Database settings → SSL)."
+        : "";
+      throw new Error(`Could not connect to or migrate the database: ${msg}.${hint}`);
+    }
     return { db: db as unknown as Database, close: () => pool.end() };
   }
   const { PGlite } = await import("@electric-sql/pglite");

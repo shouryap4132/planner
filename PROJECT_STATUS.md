@@ -1,6 +1,25 @@
 # Project Status
 
-_Last updated: 2026-11-29. Milestone 2 (desktop offline mode) complete._
+_Last updated: 2026-11-29. Milestone 3 (deployment setup: Supabase + Render free tiers) ready; not deployed yet._
+
+## 🚀 Milestone 3: Deployment setup (ready, awaiting your accounts)
+
+Supabase is the Postgres database. Our API, which also serves the web app, runs as one free Render web service via `render.yaml`. Step-by-step guide: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+
+- **Supabase-ready database connection:** TLS verified against Supabase's CA (`DATABASE_CA_CERT`), session-pooler friendly, small pool, `sslmode` in URLs can't silently weaken TLS, connection errors show the root cause and a hint.
+- **Supabase API lockdown (security):** Supabase auto-exposes `public` tables to its `anon`/`authenticated` roles; I confirmed with a simulation that this would leak `users` (password hashes). Fixed with RLS on every table (migration 0001) plus revoked grants on current and future tables (0002). Tests prove both roles are denied and new tables must enable RLS.
+- **Registration allowlist** (`REGISTRATION_EMAILS`): only your email can sign up on the public URL.
+- **Render specifics:** uses `PORT` and `RENDER_EXTERNAL_URL` automatically.
+- **Windows app:** server URL baked into the main process at build time (`PC_API_URL`).
+- **Offline engine hardening:** a throwing transport is treated as offline; disposed engines stop probing (this fixed a flaky test).
+- **Verified locally:**
+  - Render's exact build command in a clean copy of the repo.
+  - The production bundle over the node-postgres driver against a Postgres-protocol server: migrations on start; web app and client routes served; allowlist working; `HttpOnly; Secure; SameSite=Lax` cookies; cross-origin writes refused; security headers present.
+  - New tests: driver path, TLS options, env handling, allowlist, lockdown.
+- **Not verified until you deploy:** the real Supabase TLS connection and Render's own build environment.
+- **Free-tier trade-offs:** Render sleeps when idle (slow first load; the desktop shows Offline briefly and syncs after). Supabase pauses inactive projects. Phase 4 background sync will need an external scheduler. Backups are manual (`pg_dump`, documented).
+
+**Tests: 63 passing** (API 42 incl. offline engine, Postgres driver and Supabase lockdown · calendar-core 7 · client 6 · AI policy 5 · theme 3).
 
 ## ✅ Milestone 2: Desktop offline mode
 

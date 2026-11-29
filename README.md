@@ -50,17 +50,9 @@ Optional: `copy apps\api\.env.example apps\api\.env` and adjust. All settings ha
 
 Each app also runs on its own, e.g. `pnpm --filter @pc/web dev`. The desktop app reads `PC_API_URL` (default `http://127.0.0.1:4000`) in the main process.
 
-## Production shape
+## Deployment
 
-```powershell
-pnpm build
-# API serves the web app same-origin (simplest cookie security):
-$env:NODE_ENV="production"; $env:DATABASE_URL="postgres://..."; $env:ENCRYPTION_KEY="<base64 32 bytes>"
-$env:WEB_DIST_DIR="../web/dist"; $env:WEB_ORIGINS="https://your.domain"
-pnpm --filter @pc/api start
-```
-
-Back up Postgres with `pg_dump` on a schedule (see PROJECT_STATUS.md, which lists automated backups as open). After creating your account, set `ALLOW_REGISTRATION=false`.
+Hosted on free tiers: **Supabase** (Postgres) + **Render** (one web service running the API, which also serves the web app). `render.yaml` is the Render blueprint. Follow [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) step by step; it also covers pointing the Windows app at the hosted server and manual backups.
 
 ## Keyboard shortcuts
 

@@ -23,7 +23,7 @@ import { THEME_PREFERENCES, type ThemePreference } from "@pc/shared-types";
 import { IPC, type AuthResult } from "../shared/ipc.ts";
 
 // The API URL is main-process configuration; it is never baked into the renderer bundle.
-const API_URL = (process.env.PC_API_URL ?? "http://127.0.0.1:4000").replace(/\/$/, "");
+const API_URL = (process.env.PC_API_URL ?? process.env.PC_DEFAULT_API_URL ?? "http://127.0.0.1:4000").replace(/\/$/, "");
 const DEV_URL = process.env.PC_RENDERER_URL; // set by scripts/dev.mjs
 const RENDERER_FILE = join(__dirname, "../renderer/index.html");
 const QUICK_CAPTURE_ACCELERATOR = "CommandOrControl+Shift+Space";

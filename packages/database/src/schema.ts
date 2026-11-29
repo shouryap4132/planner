@@ -13,6 +13,12 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 
+/*
+ * Every table has row-level security enabled with no policies. The API connects as the table owner,
+ * which bypasses RLS, so it is unaffected; Supabase's auto-generated REST/GraphQL APIs (anon and
+ * authenticated roles) get no rows. Migration 0001 also revokes those roles' table privileges.
+ * New tables must call .enableRLS() too (enforced by a test).
+ */
 const id = () => uuid("id").primaryKey().default(sql`gen_random_uuid()`);
 const ts = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
 const createdAt = () => ts("created_at").notNull().defaultNow();
@@ -31,7 +37,7 @@ export const users = pgTable("users", {
   displayName: text("display_name").notNull(),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
-});
+}).enableRLS();
 
 /** Opaque session tokens. Only a SHA-256 hash of the token is stored. */
 export const sessions = pgTable(
@@ -48,7 +54,7 @@ export const sessions = pgTable(
     revokedAt: ts("revoked_at"),
   },
   (t) => [index("sessions_user_idx").on(t.userId)],
-);
+).enableRLS();
 
 export const userPreferences = pgTable("user_preferences", {
   userId: uuid("user_id")
@@ -59,7 +65,7 @@ export const userPreferences = pgTable("user_preferences", {
   weekStartsOn: smallint("week_starts_on").notNull().default(0),
   version: integer("version").notNull().default(1),
   updatedAt: updatedAt(),
-});
+}).enableRLS();
 
 // ── Academic core ───────────────────────────────────────────────────────────
 
@@ -80,7 +86,7 @@ export const classes = pgTable(
     deletedAt: ts("deleted_at"),
   },
   (t) => [index("classes_user_idx").on(t.userId)],
-);
+).enableRLS();
 
 /** Assignments, exams, quizzes, projects — anything with a due date. */
 export const assignments = pgTable(
@@ -103,7 +109,7 @@ export const assignments = pgTable(
     deletedAt: ts("deleted_at"),
   },
   (t) => [index("assignments_user_due_idx").on(t.userId, t.dueAt)],
-);
+).enableRLS();
 
 /** The canonical calendar. External calendars map onto this via source_refs. */
 export const calendarEvents = pgTable(
@@ -126,7 +132,7 @@ export const calendarEvents = pgTable(
     deletedAt: ts("deleted_at"),
   },
   (t) => [index("events_user_start_idx").on(t.userId, t.startsAt)],
-);
+).enableRLS();
 
 export const notes = pgTable(
   "notes",
@@ -142,7 +148,7 @@ export const notes = pgTable(
     deletedAt: ts("deleted_at"),
   },
   (t) => [index("notes_user_idx").on(t.userId)],
-);
+).enableRLS();
 
 // ── Synchronization ─────────────────────────────────────────────────────────
 
@@ -159,7 +165,7 @@ export const changeLog = pgTable(
     at: ts("at").notNull().defaultNow(),
   },
   (t) => [index("change_log_user_seq_idx").on(t.userId, t.seq)],
-);
+).enableRLS();
 
 // ── Integrations (schema only until Phase 4) ────────────────────────────────
 
@@ -182,7 +188,7 @@ export const externalSources = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [index("external_sources_user_idx").on(t.userId)],
-);
+).enableRLS();
 
 /**
  * Links one canonical record to the external item(s) it came from.
@@ -210,7 +216,7 @@ export const sourceRefs = pgTable(
     uniqueIndex("source_refs_source_external_uq").on(t.sourceId, t.externalId),
     index("source_refs_entity_idx").on(t.entity, t.entityId),
   ],
-);
+).enableRLS();
 
 export const syncRuns = pgTable(
   "sync_runs",
@@ -226,7 +232,7 @@ export const syncRuns = pgTable(
     finishedAt: ts("finished_at"),
   },
   (t) => [index("sync_runs_user_idx").on(t.userId, t.startedAt)],
-);
+).enableRLS();
 
 /** Normalized inbound email (body stored as untrusted text, never executed as instructions). */
 export const emails = pgTable(
@@ -246,7 +252,7 @@ export const emails = pgTable(
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex("emails_source_external_uq").on(t.sourceId, t.externalId)],
-);
+).enableRLS();
 
 // ── Automation (schema only until Phase 3/5) ────────────────────────────────
 
@@ -265,7 +271,7 @@ export const automationRules = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [index("automation_rules_user_idx").on(t.userId)],
-);
+).enableRLS();
 
 /** Proposed changes awaiting approval, and conflicts that need a human decision. */
 export const reviewItems = pgTable(
@@ -284,7 +290,7 @@ export const reviewItems = pgTable(
     resolvedAt: ts("resolved_at"),
   },
   (t) => [index("review_items_user_status_idx").on(t.userId, t.status)],
-);
+).enableRLS();
 
 export const notifications = pgTable(
   "notifications",
@@ -298,4 +304,4 @@ export const notifications = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index("notifications_user_idx").on(t.userId, t.createdAt)],
-);
+).enableRLS();

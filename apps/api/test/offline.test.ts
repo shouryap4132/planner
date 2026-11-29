@@ -3,7 +3,7 @@
  * `net.down = true` simulates losing connectivity: requests fail before reaching the server.
  */
 import { DatabaseSync } from "node:sqlite";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { OfflineEngine, type ProxyResponse } from "@pc/offline";
 import { setup, user } from "./helpers.ts";
 
@@ -14,6 +14,12 @@ beforeAll(async () => {
 afterAll(async () => ctx.close());
 
 type U = Awaited<ReturnType<typeof user>>;
+
+// Engines left offline keep reconnect-probe timers; stop them so they never outlive the test server.
+const engines: OfflineEngine[] = [];
+afterEach(() => {
+  for (const e of engines.splice(0)) e.dispose();
+});
 
 function device(u: U, db = new DatabaseSync(":memory:")) {
   const net = { down: false, loseNextResponse: false };
@@ -27,12 +33,22 @@ function device(u: U, db = new DatabaseSync(":memory:")) {
     return { status: res.statusCode, body: res.body ? res.json() : null };
   };
   const engine = new OfflineEngine(db, send);
+  engines.push(engine);
   return { engine, net, db, req: (m: string, p: string, b?: unknown) => engine.request(m, p, b) };
 }
 
 const titles = (list: unknown) => (list as { title: string }[]).map((x) => x.title);
 
 describe("offline desktop engine", () => {
+  it("treats a transport that throws as offline, without unhandled rejections", async () => {
+    const engine = new OfflineEngine(new DatabaseSync(":memory:"), async () => {
+      throw new Error("socket hang up");
+    });
+    engines.push(engine);
+    expect((await engine.request("GET", "/v1/me")).status).toBe(0);
+    expect(engine.state().online).toBe(false);
+  });
+
   let u: U;
   beforeEach(async () => {
     u = await user(ctx.app);

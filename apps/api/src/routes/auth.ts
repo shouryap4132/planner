@@ -43,6 +43,9 @@ export function registerAuthRoutes(app: FastifyInstance, db: Database, env: Serv
   app.post("/v1/auth/register", authLimit, async (req, reply) => {
     if (!env.ALLOW_REGISTRATION) throw forbidden("Registration is disabled on this server");
     const input = parse(registerInput, req.body);
+    if (env.registrationEmails.length && !env.registrationEmails.includes(input.email)) {
+      throw forbidden("Registration is limited to invited emails");
+    }
     const client = (req.body as { client?: string } | null)?.client === "desktop" ? "desktop" : "web";
     const passwordHash = await hashPassword(input.password);
     const user = await db.transaction(async (tx) => {

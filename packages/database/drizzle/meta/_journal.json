@@ -8,6 +8,20 @@
       "when": 1795977333153,
       "tag": "0000_init",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1795982221225,
+      "tag": "0001_enable_rls",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795982235600,
+      "tag": "0002_revoke_supabase_api_roles",
+      "breakpoints": true
     }
   ]
 }

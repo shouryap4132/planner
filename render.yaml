@@ -1,0 +1,46 @@
+# Render Blueprint: one free web service running the API, which also serves the built web app
+# (same origin, so the session cookie stays first-party). Database: Supabase Postgres.
+# Setup steps: docs/DEPLOYMENT.md
+services:
+  - type: web
+    name: planner
+    runtime: node
+    plan: free
+    # Install only what the API and web app need (skips Electron), then build both.
+    # NODE_ENV is set in startCommand, not envVars, so the build still installs devDependencies.
+    buildCommand: >-
+      npm install -g pnpm@12.23.0 &&
+      pnpm install --frozen-lockfile --filter "@pc/api..." --filter "@pc/web..." &&
+      pnpm --filter @pc/web build &&
+      pnpm --filter @pc/api build
+    startCommand: NODE_ENV=production node apps/api/dist/server.js
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: API_HOST
+        value: 0.0.0.0
+      - key: WEB_DIST_DIR
+        value: apps/web/dist
+      # Supabase → Connect → "Session pooler" connection string (IPv4-compatible; Render cannot reach
+      # Supabase's IPv6-only direct host). Replace [YOUR-PASSWORD] in it.
+      - key: DATABASE_URL
+        sync: false
+      # Supabase → Database settings → SSL Configuration → Download certificate; paste its contents.
+      - key: DATABASE_CA_CERT
+        sync: false
+      - key: DATABASE_SSL
+        value: verify
+      - key: DATABASE_POOL_MAX
+        value: "5"
+      # Only these emails can create an account (comma-separated). Set to your own email.
+      - key: REGISTRATION_EMAILS
+        sync: false
+      - key: ALLOW_REGISTRATION
+        value: "true"
+      # Base64 32-byte key; Render generates a random 256-bit base64 value.
+      - key: ENCRYPTION_KEY
+        generateValue: true
+      - key: LOG_LEVEL
+        value: info

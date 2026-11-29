@@ -113,6 +113,16 @@ export class OfflineEngine {
     this.lastSyncedAt = this.kvGet<string>("lastSyncedAt");
   }
 
+  /** Transport failures of any kind (including a throwing send) count as "network unavailable". */
+  private async call(method: string, path: string, body?: unknown): Promise<ProxyResponse> {
+    if (this.disposed) return { status: 0, body: null };
+    try {
+      return await this.send(method, path, body);
+    } catch {
+      return { status: 0, body: null };
+    }
+  }
+
   // ── Public API ────────────────────────────────────────────────────────────
 
   async request(method: string, path: string, body?: unknown): Promise<ProxyResponse> {
@@ -162,7 +172,10 @@ export class OfflineEngine {
     await this.flush();
   }
 
+  private disposed = false;
+
   dispose() {
+    this.disposed = true;
     if (this.probeTimer) clearTimeout(this.probeTimer);
     if (this.retryTimer) clearTimeout(this.retryTimer);
   }
@@ -172,7 +185,7 @@ export class OfflineEngine {
   private async read(r: Exclude<Route, { kind: "other" }>, path: string): Promise<ProxyResponse> {
     // Send queued writes first so the server's answer already includes them.
     if (this.hasPendingAny() && this.online) await this.flush();
-    const res = await this.send("GET", path);
+    const res = await this.call("GET", path);
     this.noteReachability(res.status);
     if (ok(res.status)) this.ingest(r, res.body);
     else if (!transient(res.status)) return res; // 401, 404…: the server's answer stands.
@@ -230,7 +243,7 @@ export class OfflineEngine {
     // Go direct only if nothing is waiting ahead of this write: no pending replay anywhere (later
     // records may depend on earlier ones, e.g. a class created offline) and nothing queued for this record.
     if (!this.hasPendingAny() && !(r && this.hasPendingFor(entity, r.id))) {
-      const res = await this.send(method, path, body);
+      const res = await this.call(method, path, body);
       this.noteReachability(res.status);
       if (!transient(res.status)) {
         if (ok(res.status)) {
@@ -295,7 +308,7 @@ export class OfflineEngine {
 
   private async writePreferences(path: string, body: unknown): Promise<ProxyResponse> {
     if (!this.hasPendingAny() && !this.hasPendingFor("preferences", "me")) {
-      const res = await this.send("PATCH", path, body);
+      const res = await this.call("PATCH", path, body);
       this.noteReachability(res.status);
       if (!transient(res.status)) {
         if (ok(res.status)) this.kvSet("preferences", res.body);
@@ -369,7 +382,7 @@ export class OfflineEngine {
       }
       const patch = op.body ? (JSON.parse(op.body) as Record<string, unknown>) : null;
       const { path, body } = requestFor(op, patch, base);
-      const res = await this.send(op.method, path, body);
+      const res = await this.call(op.method, path, body);
       this.noteReachability(res.status);
       if (res.status === 401) return; // signed out; resumes after the next sign-in
       if (transient(res.status)) {
@@ -445,7 +458,7 @@ export class OfflineEngine {
     if (this.probeTimer) return;
     this.probeTimer = setTimeout(async () => {
       this.probeTimer = null;
-      const res = await this.send("GET", "/health");
+      const res = await this.call("GET", "/health");
       if (res.status === 0) {
         this.probeDelay = Math.min(this.probeDelay * 2, 30_000);
         this.scheduleProbe();
@@ -467,7 +480,7 @@ export class OfflineEngine {
   }
 
   private async passThrough(method: string, path: string, body?: unknown) {
-    const res = await this.send(method, path, body);
+    const res = await this.call(method, path, body);
     this.noteReachability(res.status);
     return res;
   }

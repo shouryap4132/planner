@@ -4,15 +4,30 @@ import { z } from "zod";
  * Server-side environment. Never import this from a frontend bundle:
  * it is the only place secrets are read.
  */
+const csv = (v: string) => v.split(",").map((s) => s.trim()).filter(Boolean);
+
 const serverEnvSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   API_HOST: z.string().default("127.0.0.1"),
-  API_PORT: z.coerce.number().int().positive().default(4000),
-  /** postgres://… for a real server. Leave empty to use the embedded PGlite database at PGLITE_DIR. */
+  /** Explicit port; falls back to PORT (set by Render and most hosts), then 4000. */
+  API_PORT: z.coerce.number().int().positive().optional(),
+  PORT: z.coerce.number().int().positive().optional(),
+  /** postgres://… for a real server (e.g. Supabase). Leave empty to use the embedded PGlite database at PGLITE_DIR. */
   DATABASE_URL: z.string().optional().default(""),
+  /**
+   * TLS to Postgres. "verify" (default) checks the server certificate, against DATABASE_CA_CERT when
+   * given (Supabase signs with its own CA), else the system CAs. "require" encrypts without verifying
+   * (not recommended). "disable" is for local databases only.
+   */
+  DATABASE_SSL: z.enum(["verify", "require", "disable"]).default("verify"),
+  /** PEM certificate of the database's CA. Literal "\n" sequences are accepted for single-line env vars. */
+  DATABASE_CA_CERT: z.string().optional().default(""),
+  DATABASE_POOL_MAX: z.coerce.number().int().positive().max(50).default(5),
   PGLITE_DIR: z.string().default(".data/pglite"),
   /** Comma-separated browser origins allowed to call the API with cookies. */
-  WEB_ORIGINS: z.string().default("http://localhost:5173,http://127.0.0.1:5173"),
+  WEB_ORIGINS: z.string().optional(),
+  /** Public URL Render assigns to the service; used as the web origin when WEB_ORIGINS is unset. */
+  RENDER_EXTERNAL_URL: z.string().optional(),
   SESSION_TTL_DAYS: z.coerce.number().int().positive().default(30),
   /** Login/registration attempts allowed per IP per minute. */
   AUTH_RATE_LIMIT_PER_MIN: z.coerce.number().int().positive().default(10),
@@ -20,6 +35,8 @@ const serverEnvSchema = z.object({
     .enum(["true", "false"])
     .default("true")
     .transform((v) => v === "true"),
+  /** Optional comma-separated allowlist: only these emails may register. Strongly recommended on a public URL. */
+  REGISTRATION_EMAILS: z.string().optional().default(""),
   /** Optional absolute or API-relative path to the built web app, served same-origin by the API. */
   WEB_DIST_DIR: z.string().optional().default(""),
   /** 32-byte base64 key used to encrypt OAuth tokens and private feed URLs at rest. */
@@ -28,7 +45,13 @@ const serverEnvSchema = z.object({
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
 });
 
-export type ServerEnv = z.infer<typeof serverEnvSchema> & { webOrigins: string[] };
+type Parsed = z.infer<typeof serverEnvSchema>;
+export type ServerEnv = Omit<Parsed, "API_PORT" | "WEB_ORIGINS"> & {
+  API_PORT: number;
+  webOrigins: string[];
+  registrationEmails: string[];
+  databaseCaCert: string;
+};
 
 export function loadServerEnv(source: Record<string, string | undefined> = process.env): ServerEnv {
   const parsed = serverEnvSchema.safeParse(source);
@@ -42,9 +65,17 @@ export function loadServerEnv(source: Record<string, string | undefined> = proce
   if (env.NODE_ENV === "production" && Buffer.from(env.ENCRYPTION_KEY, "base64").length !== 32) {
     throw new Error("ENCRYPTION_KEY must be a base64-encoded 32-byte key in production.");
   }
+  const origins = env.WEB_ORIGINS
+    ? csv(env.WEB_ORIGINS)
+    : env.RENDER_EXTERNAL_URL
+      ? [env.RENDER_EXTERNAL_URL.replace(/\/$/, "")]
+      : ["http://localhost:5173", "http://127.0.0.1:5173"];
   return {
     ...env,
-    webOrigins: env.WEB_ORIGINS.split(",").map((o) => o.trim()).filter(Boolean),
+    API_PORT: env.API_PORT ?? env.PORT ?? 4000,
+    webOrigins: origins,
+    registrationEmails: csv(env.REGISTRATION_EMAILS).map((e) => e.toLowerCase()),
+    databaseCaCert: env.DATABASE_CA_CERT.replace(/\\n/g, "\n").trim(),
   };
 }
 

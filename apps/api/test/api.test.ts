@@ -93,6 +93,19 @@ describe("authentication", () => {
     await limited.close();
   });
 
+  it("limits registration to the email allowlist when one is set", async () => {
+    const invite = await setup({ REGISTRATION_EMAILS: "Me@School.edu, other@example.test" });
+    const reg = (email: string) =>
+      invite.app.inject({
+        method: "POST",
+        url: "/v1/auth/register",
+        payload: { email, password: "correct horse battery", displayName: "X" },
+      });
+    expect((await reg("stranger@example.test")).statusCode).toBe(403);
+    expect((await reg("me@school.edu")).statusCode).toBe(201);
+    await invite.close();
+  });
+
   it("can disable registration", async () => {
     const locked = await setup({ ALLOW_REGISTRATION: "false" });
     const res = await locked.app.inject({
