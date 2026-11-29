@@ -1,0 +1,17 @@
+{
+  "name": "@pc/offline",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run --passWithNoTests",
+    "//test": "Integration tests run against the real API: apps/api/test/offline.test.ts"
+  },
+  "dependencies": {
+    "@pc/shared-types": "workspace:*"
+  }
+}

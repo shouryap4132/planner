@@ -1,0 +1,10 @@
+node_modules/
+dist/
+out/
+.turbo/
+.env
+.env.local
+*.log
+apps/api/.data/
+apps/desktop/release/
+coverage/

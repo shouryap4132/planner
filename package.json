@@ -1,0 +1,27 @@
+{
+  "name": "personal-calendar",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.23.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "turbo run dev --filter=@pc/api --filter=@pc/web --filter=@pc/desktop",
+    "dev:api": "pnpm --filter @pc/api dev",
+    "dev:web": "turbo run dev --filter=@pc/api --filter=@pc/web",
+    "dev:desktop": "turbo run dev --filter=@pc/api --filter=@pc/desktop",
+    "build": "turbo run build",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "db:generate": "pnpm --filter @pc/database generate",
+    "db:migrate": "pnpm --filter @pc/database migrate"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
+    "turbo": "^2.11.13",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

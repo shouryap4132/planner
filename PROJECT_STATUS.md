@@ -1,0 +1,52 @@
+# Project Status
+
+_Last updated: 2026-11-29. Milestone 2 (desktop offline mode) complete._
+
+## ✅ Milestone 2: Desktop offline mode
+
+Verified by automated tests **and** by running the real Windows app while the API process was killed and restarted.
+
+- **Offline engine** (`packages/offline`) in the Electron main process. It uses a SQLite cache and persistent outbox via `node:sqlite` (no native build), with one database per account.
+- **Works offline:** browse Today/Calendar/Tasks/Classes from cache; create, edit, complete, and delete; change the theme. Changes apply instantly and are queued.
+- **Survives restarts:** closing and reopening the app while offline kept the session, the data, and all 4 queued changes.
+- **Automatic sync on reconnect:** the queue replays in order once the server is back (probe backoff 2–30 s, plus system resume and click-to-retry). It replayed 4 real offline changes with no duplicates.
+- **Conflicts are never silent:** a change made on another device while this one was offline showed up as "1 to review". The dialog showed both versions; "Apply my change" saved it as v5, and the other device's edit was never silently lost.
+- **Safety:** client-generated ids plus idempotent creates on the API; lost responses are detected; edits to records deleted elsewhere are reported, not dropped.
+- **UI:** the sidebar shows "Offline · N changes saved" / "Syncing…" / "N to review"; Settings shows the last sync time and warns before sign-out if changes are unsynced (they're kept, not deleted).
+
+### 🐞 Bugs found and fixed during this milestone
+
+1. **Partial edits reset other fields (serious, present since milestone 1).** Zod 4 applies `.default()` inside `.partial()`, so a title-only edit reset assignment `kind`/`status`/`priority`, event `category`/`allDay`, class `color`, and note `body`. Renaming a completed task would have un-completed it. Fixed in `packages/validation`, with a regression test across all entities. **Existing dev data:** the "Unit 4 exam" test record was reset to `assignment / normal` before the fix and was not restored.
+2. **App could fall to "Can't reach your calendar server" after reconnecting.** A second observer on the session query (theme provider, `skipToken`) could become the options a full refetch ran with. Fixed: the theme reads the session from the cache, and reconnect refreshes skip the session query.
+3. `flush()` returned early for concurrent callers instead of waiting for the in-flight replay. Fixed (shared promise).
+
+## ✅ Milestone 1: Shared desktop + web foundation
+
+- pnpm + Turborepo monorepo; `pnpm dev | dev:web | dev:desktop | build | test | typecheck`.
+- Fastify API, PostgreSQL schema + migrations (PGlite in dev/tests), auth (scrypt, hashed sessions, cookie for web / DPAPI-encrypted bearer for desktop), CSRF origin check, rate limits, user isolation, versioned writes with 409 conflicts, change feed + SSE realtime.
+- Shared React app for web and Windows: Today, Calendar (week grid / phone agenda), Tasks, Classes, Settings, Ctrl+K palette, shortcuts, Quick Capture (`Ctrl+Shift+Space`).
+- Adaptive Light/Dark/System theme, synced across devices, follows the OS live.
+- Live sync verified both ways between the Windows app and the browser.
+- AI automation policy gate (`packages/ai-engine`) and the integration interface (`packages/integrations`).
+
+## Tests: 52 passing
+
+API 19 · offline engine 12 (against the real API) · calendar-core 7 · client/sync 6 · AI policy 5 · theme 3. Typecheck and production builds are green for all packages.
+
+## ⚠️ Known gaps and caveats
+
+- **Offline cache is not encrypted at rest.** It lives under `%APPDATA%/@pc/desktop`, protected by your Windows account. The session token *is* encrypted (DPAPI). Encrypting the cache is possible later (SQLCipher or field encryption with a DPAPI-wrapped key).
+- If the app starts offline **before it has ever synced** that account, there's nothing cached to show; it shows the "can't reach server" screen until it connects once.
+- Offline creates of linked records replay in order. If the class create is rejected, the dependent assignment is flagged too (both appear for review).
+- The web app has no offline mode (by design for now); edits made while the browser is offline show an error toast and are not queued.
+- Electron warns that `safeStorage.isEncryptionAvailable` is deprecated (use the async API).
+- Not yet built: Windows installer, tray, automated DB backups, UI/E2E test suite.
+- The realtime hub is in-process (single API instance; Redis needed to scale out).
+- Dev tooling: `apps/desktop/scripts/verify-cdp.mjs` drives a running desktop app (launched with `--remote-debugging-port=9333`) for manual verification.
+
+## Next up (roadmap order)
+
+1. **Phase 2 remainder:** month view, drag to move/resize events, recurring class meetings, notes UI, reminders/notifications, Windows installer + tray.
+2. **Phase 3, AI:** server-side Claude service, Class Capture, structured extraction → `Proposal` → `decide()` → apply or the review inbox (reusing the review-dialog pattern), automation settings page.
+3. **Phase 4, integrations:** Canvas ICS first (no OAuth), then Gmail ×2, Palomar (provider to be verified with you), Google Calendar two-way via `source_refs`, background sync + `sync_runs`.
+4. **Phase 5:** cross-source reconciliation, daily briefings, reliability testing, backups.

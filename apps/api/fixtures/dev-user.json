@@ -1,0 +1,6 @@
+{
+  "_comment": "Local development/test account only. Works against your local dev database; never use these values anywhere real.",
+  "email": "dev@planner.test",
+  "password": "local-dev-only-7f3k9q",
+  "displayName": "Dev Student"
+}
