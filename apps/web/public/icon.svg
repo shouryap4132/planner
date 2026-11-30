@@ -1,1 +1,28 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#3b82f6"/><g fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round"><rect x="13" y="17" width="38" height="33" rx="7"/><path d="M13 28h38M23 11v9M41 11v9"/></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#4f8cff"/>
+      <stop offset="1" stop-color="#3a4fd8"/>
+    </linearGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity=".18"/>
+      <stop offset=".55" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="56" fill="url(#bg)"/>
+  <rect x="8" y="8" width="240" height="240" rx="56" fill="url(#sheen)"/>
+  <!-- calendar sheet -->
+  <rect x="50" y="62" width="156" height="144" rx="26" fill="#fff"/>
+  <path d="M50 88a26 26 0 0 1 26-26h104a26 26 0 0 1 26 26v18H50z" fill="#dbe6ff"/>
+  <g stroke="#2f44c4" stroke-width="13" stroke-linecap="round">
+    <path d="M94 46v30M162 46v30"/>
+  </g>
+  <!-- day dots and a done check -->
+  <g fill="#b9c7f5">
+    <circle cx="88" cy="134" r="9"/><circle cx="128" cy="134" r="9"/><circle cx="168" cy="134" r="9"/>
+    <circle cx="88" cy="172" r="9"/>
+  </g>
+  <path d="M117 170l10 10 22-24" fill="none" stroke="#3a4fd8" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- AI sparkle -->
+  <path d="M198 150c3 17 10 24 27 27-17 3-24 10-27 27-3-17-10-24-27-27 17-3 24-10 27-27z" fill="#ffd166" stroke="#3a4fd8" stroke-width="5" stroke-linejoin="round"/>
+</svg>

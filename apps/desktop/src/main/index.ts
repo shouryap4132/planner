@@ -260,6 +260,7 @@ function createWindow() {
     minHeight: 600,
     show: false,
     title: "Planner",
+    icon: join(__dirname, "../../assets/icon.ico"),
     backgroundColor: nativeTheme.shouldUseDarkColors ? "#17181b" : "#f6f7f9",
     autoHideMenuBar: true,
     webPreferences: {
