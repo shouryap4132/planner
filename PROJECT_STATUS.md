@@ -1,8 +1,15 @@
 # Project Status
 
-_Last updated: 2026-11-29. Milestone 3 (deployment setup: Supabase + Render free tiers) ready; not deployed yet._
+_Last updated: 2026-11-30. Milestone 3 deployed: live on Render (free) with Supabase Postgres._
 
-## 🚀 Milestone 3: Deployment setup (ready, awaiting your accounts)
+## ✅ Milestone 3: Deployment (live)
+
+- **Live (2026-11-30):** the Render web service (created by hand from the public GitHub repo, so redeploys are manual) runs against Supabase (us-east-1 session pooler). Checked from outside:
+  - `/health` OK and the web app is served;
+  - a login query reaches the database (wrong credentials → 401, not 500);
+  - the registration allowlist refuses other emails (403);
+  - HSTS, nosniff, frame and referrer headers are present.
+- **Still to do:** your first sign-up, then `ALLOW_REGISTRATION=false`; build the Windows app against the Render URL.
 
 Supabase is the Postgres database. Our API, which also serves the web app, runs as one free Render web service via `render.yaml`. Step-by-step guide: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
@@ -16,7 +23,7 @@ Supabase is the Postgres database. Our API, which also serves the web app, runs 
   - Render's exact build command in a clean copy of the repo.
   - The production bundle over the node-postgres driver against a Postgres-protocol server: migrations on start; web app and client routes served; allowlist working; `HttpOnly; Secure; SameSite=Lax` cookies; cross-origin writes refused; security headers present.
   - New tests: driver path, TLS options, env handling, allowlist, lockdown.
-- **Not verified until you deploy:** the real Supabase TLS connection and Render's own build environment.
+- **Verified after deploying:** the real Supabase TLS connection (built-in CA) and Render's build.
 - **Free-tier trade-offs:** Render sleeps when idle (slow first load; the desktop shows Offline briefly and syncs after). Supabase pauses inactive projects. Phase 4 background sync will need an external scheduler. Backups are manual (`pg_dump`, documented).
 
 **Tests: 63 passing** (API 42 incl. offline engine, Postgres driver and Supabase lockdown · calendar-core 7 · client 6 · AI policy 5 · theme 3).
