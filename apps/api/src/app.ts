@@ -10,7 +10,11 @@ import { SESSION_COOKIE, type ServerEnv } from "@pc/config";
 import type { Database } from "@pc/database";
 import { resolveSession, type AuthContext } from "./auth/sessions.ts";
 import { HttpError, forbidden, unauthorized } from "./lib/errors.ts";
+import { AiEngine } from "./ai/engine.ts";
+import type { LlmClient } from "./ai/llm.ts";
 import { RealtimeHub } from "./realtime/hub.ts";
+import { registerAiRoutes } from "./routes/ai.ts";
+import { registerIntegrationRoutes } from "./routes/integrations.ts";
 import { registerAuthRoutes } from "./routes/auth.ts";
 import { registerEntityRoutes } from "./routes/entities.ts";
 import { registerPreferenceRoutes } from "./routes/preferences.ts";
@@ -19,16 +23,32 @@ import { registerSyncRoutes } from "./routes/sync.ts";
 declare module "fastify" {
   interface FastifyInstance {
     hub: RealtimeHub;
+    ai: AiEngine;
   }
   interface FastifyRequest {
     auth: AuthContext | null;
   }
 }
 
-const PUBLIC_ROUTES = new Set(["/health", "/v1/auth/login", "/v1/auth/register", "/v1/auth/logout"]);
+const PUBLIC_ROUTES = new Set([
+  "/health",
+  "/v1/auth/login",
+  "/v1/auth/register",
+  "/v1/auth/logout",
+  // OAuth redirect (opened in a browser without the app session; bound to the user by one-time state)
+  "/v1/integrations/google/callback",
+  // External scheduler wake-up; authenticated by CRON_SECRET instead of a session
+  "/v1/cron/tick",
+]);
 const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
-export async function buildApp(opts: { db: Database; env: ServerEnv }): Promise<FastifyInstance> {
+export interface AiOverrides {
+  llm?: LlmClient | null;
+  fetch?: typeof fetch;
+  now?: () => Date;
+}
+
+export async function buildApp(opts: { db: Database; env: ServerEnv; ai?: AiOverrides }): Promise<FastifyInstance> {
   const { db, env } = opts;
   const app = Fastify({
     logger:
@@ -44,6 +64,10 @@ export async function buildApp(opts: { db: Database; env: ServerEnv }): Promise<
 
   app.decorate("hub", new RealtimeHub());
   app.decorateRequest("auth", null);
+  const engine = new AiEngine(db, env, (userId, change) => app.hub.publish(userId, change), opts.ai);
+  engine.log = (msg, extra) => app.log.warn({ extra }, msg);
+  app.decorate("ai", engine);
+  app.addHook("onClose", async () => engine.stop());
 
   await app.register(helmet, { contentSecurityPolicy: false });
   await app.register(cookie);
@@ -92,6 +116,8 @@ export async function buildApp(opts: { db: Database; env: ServerEnv }): Promise<
   registerPreferenceRoutes(app, db);
   registerEntityRoutes(app, db);
   registerSyncRoutes(app, db);
+  registerAiRoutes(app, engine);
+  registerIntegrationRoutes(app, engine);
 
   if (env.WEB_DIST_DIR) {
     const root = resolve(env.WEB_DIST_DIR);
@@ -104,5 +130,6 @@ export async function buildApp(opts: { db: Database; env: ServerEnv }): Promise<
     }
   }
 
+  if (env.AI_WORKER) app.addHook("onReady", async () => engine.start());
   return app;
 }

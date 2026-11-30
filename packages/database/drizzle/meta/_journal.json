@@ -22,6 +22,13 @@
       "when": 1795982235600,
       "tag": "0002_revoke_supabase_api_roles",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796027250000,
+      "tag": "0003_polite_carlie_cooper",
+      "breakpoints": true
     }
   ]
 }

@@ -11,17 +11,21 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.14.0",
     "@fastify/cookie": "^11.1.5",
     "@fastify/cors": "^11.4.3",
     "@fastify/helmet": "^13.2.0",
     "@fastify/rate-limit": "^11.3.0",
     "@fastify/static": "^11.0.0",
+    "@pc/ai-engine": "workspace:*",
     "@pc/config": "workspace:*",
     "@pc/database": "workspace:*",
+    "@pc/integrations": "workspace:*",
     "@pc/shared-types": "workspace:*",
     "@pc/validation": "workspace:*",
     "fastify": "^5.12.8",
-    "pg": "^8.23.1"
+    "pg": "^8.23.1",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.1",

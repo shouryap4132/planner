@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   ASSIGNMENT_KINDS,
   ASSIGNMENT_STATUSES,
+  DUE_CERTAINTIES,
   EVENT_CATEGORIES,
   PRIORITIES,
   THEME_PREFERENCES,
@@ -64,12 +65,15 @@ const assignmentFields = {
   status: z.enum(ASSIGNMENT_STATUSES),
   priority: z.enum(PRIORITIES),
   dueAt: isoDate.nullable().optional(),
+  dueCertainty: z.enum(DUE_CERTAINTIES),
 };
 export const assignmentCreate = z.object({
   ...assignmentFields,
   kind: z.enum(ASSIGNMENT_KINDS).default("assignment"),
   status: z.enum(ASSIGNMENT_STATUSES).default("todo"),
   priority: z.enum(PRIORITIES).default("normal"),
+  // The server derives certainty from whether a date was given when this is omitted.
+  dueCertainty: z.enum(DUE_CERTAINTIES).optional(),
   ...clientId,
 });
 export const assignmentPatch = patchOf(assignmentFields);

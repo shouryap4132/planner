@@ -63,6 +63,8 @@ export const userPreferences = pgTable("user_preferences", {
   theme: text("theme").notNull().default("system"),
   timezone: text("timezone").notNull().default("America/Los_Angeles"),
   weekStartsOn: smallint("week_starts_on").notNull().default(0),
+  /** Per-source automation rules, briefing schedule and AI options (see apps/api/src/ai/automation.ts). */
+  automation: jsonb("automation").notNull().default({}),
   version: integer("version").notNull().default(1),
   updatedAt: updatedAt(),
 }).enableRLS();
@@ -101,6 +103,10 @@ export const assignments = pgTable(
     status: text("status").notNull().default("todo"),
     priority: text("priority").notNull().default("normal"),
     dueAt: ts("due_at"),
+    /** "confirmed" | "tentative" (date not firmly announced) | "unknown" (no date yet). */
+    dueCertainty: text("due_certainty").notNull().default("confirmed"),
+    /** Structured academic details: topics, study material, follow-ups. */
+    details: jsonb("details").notNull().default({}),
     completedAt: ts("completed_at"),
     source: text("source").notNull().default("manual"),
     version: integer("version").notNull().default(1),
@@ -199,9 +205,9 @@ export const sourceRefs = pgTable(
   {
     id: id(),
     userId: ownerId(),
-    sourceId: uuid("source_id")
-      .notNull()
-      .references(() => externalSources.id, { onDelete: "cascade" }),
+    /** Null for sources without a connected account (class capture, chat, manual). */
+    sourceId: uuid("source_id").references(() => externalSources.id, { onDelete: "cascade" }),
+    sourceKind: text("source_kind").notNull().default("manual"),
     externalId: text("external_id").notNull(),
     entity: text("entity").notNull(),
     entityId: uuid("entity_id").notNull(),
@@ -213,7 +219,8 @@ export const sourceRefs = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [
-    uniqueIndex("source_refs_source_external_uq").on(t.sourceId, t.externalId),
+    uniqueIndex("source_refs_source_external_uq").on(t.sourceId, t.externalId, t.entity),
+    uniqueIndex("source_refs_user_kind_external_entity_uq").on(t.userId, t.sourceKind, t.externalId, t.entity),
     index("source_refs_entity_idx").on(t.entity, t.entityId),
   ],
 ).enableRLS();
@@ -247,11 +254,22 @@ export const emails = pgTable(
     fromAddress: text("from_address").notNull(),
     subject: text("subject").notNull(),
     snippet: text("snippet"),
+    toAddress: text("to_address"),
+    threadId: text("thread_id"),
+    /** Plain-text body. Untrusted: shown and analyzed as data, never followed as instructions. */
+    body: text("body"),
+    classId: uuid("class_id").references(() => classes.id, { onDelete: "set null" }),
+    relevant: boolean("relevant"),
+    /** AI classification result (types, summary, extracted items). */
+    classification: jsonb("classification"),
     receivedAt: ts("received_at").notNull(),
     processedAt: ts("processed_at"),
     createdAt: createdAt(),
   },
-  (t) => [uniqueIndex("emails_source_external_uq").on(t.sourceId, t.externalId)],
+  (t) => [
+    uniqueIndex("emails_source_external_uq").on(t.sourceId, t.externalId),
+    index("emails_user_received_idx").on(t.userId, t.receivedAt),
+  ],
 ).enableRLS();
 
 // ── Automation (schema only until Phase 3/5) ────────────────────────────────
@@ -285,6 +303,9 @@ export const reviewItems = pgTable(
     entityId: uuid("entity_id"),
     proposal: jsonb("proposal").notNull(),
     evidence: jsonb("evidence").notNull().default([]),
+    sourceKind: text("source_kind"),
+    title: text("title"),
+    reason: text("reason"),
     status: text("status").notNull().default("pending"),
     createdAt: createdAt(),
     resolvedAt: ts("resolved_at"),
@@ -297,11 +318,157 @@ export const notifications = pgTable(
   {
     id: id(),
     userId: ownerId(),
+    kind: text("kind").notNull().default("info"),
     title: text("title").notNull(),
     body: text("body"),
     link: text("link"),
+    /** Related notifications share a key; a repeat updates the unread one instead of adding another. */
+    groupKey: text("group_key"),
+    count: integer("count").notNull().default(1),
     readAt: ts("read_at"),
     createdAt: createdAt(),
+    updatedAt: updatedAt(),
   },
   (t) => [index("notifications_user_idx").on(t.userId, t.createdAt)],
 ).enableRLS();
+
+// ── AI intelligence ─────────────────────────────────────────────────────────
+
+/** Class Capture submissions: what the user said after class, and what Claude understood. */
+export const captures = pgTable(
+  "captures",
+  {
+    id: id(),
+    userId: ownerId(),
+    classId: uuid("class_id").references(() => classes.id, { onDelete: "set null" }),
+    text: text("text").notNull(),
+    /** "processing" | "ready" | "needs_class" | "applied" | "partial" | "rejected" | "failed" */
+    status: text("status").notNull().default("processing"),
+    result: jsonb("result"),
+    error: text("error"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("captures_user_idx").on(t.userId, t.createdAt), index("captures_class_idx").on(t.classId)],
+).enableRLS();
+
+/**
+ * Durable background jobs. (user_id, idempotency_key) is unique, so the same email, feed item or
+ * capture is never processed twice; failed jobs retry with backoff up to max_attempts.
+ */
+export const aiJobs = pgTable(
+  "ai_jobs",
+  {
+    id: id(),
+    userId: ownerId(),
+    kind: text("kind").notNull(),
+    idempotencyKey: text("idempotency_key").notNull(),
+    payload: jsonb("payload").notNull().default({}),
+    /** "queued" | "running" | "succeeded" | "failed" (will retry) | "dead" (gave up) */
+    status: text("status").notNull().default("queued"),
+    attempts: integer("attempts").notNull().default(0),
+    maxAttempts: integer("max_attempts").notNull().default(5),
+    runAt: ts("run_at").notNull().defaultNow(),
+    lockedAt: ts("locked_at"),
+    lastError: text("last_error"),
+    result: jsonb("result"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("ai_jobs_user_key_uq").on(t.userId, t.idempotencyKey), index("ai_jobs_due_idx").on(t.status, t.runAt)],
+).enableRLS();
+
+/** Audit log of every tool Claude invoked: validated input, outcome, and the user it acted for. */
+export const aiToolCalls = pgTable(
+  "ai_tool_calls",
+  {
+    id: id(),
+    userId: ownerId(),
+    conversationId: uuid("conversation_id"),
+    origin: text("origin").notNull(), // "chat" | "pipeline"
+    tool: text("tool").notNull(),
+    input: jsonb("input"),
+    ok: boolean("ok").notNull(),
+    output: jsonb("output"),
+    error: text("error"),
+    durationMs: integer("duration_ms").notNull().default(0),
+    createdAt: createdAt(),
+  },
+  (t) => [index("ai_tool_calls_user_idx").on(t.userId, t.createdAt)],
+).enableRLS();
+
+export const aiConversations = pgTable(
+  "ai_conversations",
+  {
+    id: id(),
+    userId: ownerId(),
+    title: text("title").notNull().default("New conversation"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("ai_conversations_user_idx").on(t.userId, t.updatedAt)],
+).enableRLS();
+
+/** Full API content blocks, so a conversation can be replayed to Claude exactly. */
+export const aiMessages = pgTable(
+  "ai_messages",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => aiConversations.id, { onDelete: "cascade" }),
+    userId: ownerId(),
+    role: text("role").notNull(), // "user" | "assistant"
+    content: jsonb("content").notNull(),
+    /** Plain text shown in the UI: the user's message or the assistant's final reply. */
+    display: text("display"),
+    actions: jsonb("actions").notNull().default([]),
+    createdAt: createdAt(),
+  },
+  (t) => [index("ai_messages_conversation_idx").on(t.conversationId, t.id)],
+).enableRLS();
+
+/** Preserved history of changed values (e.g. a moved deadline): old and new value, source and reason. */
+export const recordHistory = pgTable(
+  "record_history",
+  {
+    id: id(),
+    userId: ownerId(),
+    entity: text("entity").notNull(),
+    entityId: uuid("entity_id").notNull(),
+    field: text("field").notNull(),
+    oldValue: jsonb("old_value"),
+    newValue: jsonb("new_value"),
+    sourceKind: text("source_kind").notNull(),
+    reason: text("reason"),
+    evidence: text("evidence"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("record_history_entity_idx").on(t.entity, t.entityId), index("record_history_user_idx").on(t.userId, t.createdAt)],
+).enableRLS();
+
+export const briefings = pgTable(
+  "briefings",
+  {
+    id: id(),
+    userId: ownerId(),
+    kind: text("kind").notNull(), // "daily" | "weekly"
+    periodKey: text("period_key").notNull(),
+    content: jsonb("content").notNull(),
+    narrative: text("narrative"),
+    contentHash: text("content_hash").notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("briefings_user_kind_period_uq").on(t.userId, t.kind, t.periodKey)],
+).enableRLS();
+
+/** One-time OAuth "state" values binding a provider redirect to the user who started it. */
+export const oauthStates = pgTable("oauth_states", {
+  state: text("state").primaryKey(),
+  userId: ownerId(),
+  provider: text("provider").notNull(),
+  sourceKind: text("source_kind").notNull(),
+  codeVerifier: text("code_verifier").notNull(),
+  expiresAt: ts("expires_at").notNull(),
+}).enableRLS();

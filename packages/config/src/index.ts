@@ -42,12 +42,29 @@ const serverEnvSchema = z.object({
   /** 32-byte base64 key used to encrypt OAuth tokens and private feed URLs at rest. */
   ENCRYPTION_KEY: z.string().optional().default(""),
   ANTHROPIC_API_KEY: z.string().optional().default(""),
+  /** Claude model for extraction, chat and briefings. */
+  AI_MODEL: z.string().default("claude-opus-5-5"),
+  /** Run the background job worker and scheduler in this process (off in tests, which drive it directly). */
+  AI_WORKER: z
+    .enum(["true", "false"])
+    .optional()
+    .transform((v) => (v === undefined ? undefined : v === "true")),
+  /** Google OAuth client for Gmail (and Google-hosted school mail). Both are needed to connect accounts. */
+  GOOGLE_CLIENT_ID: z.string().optional().default(""),
+  GOOGLE_CLIENT_SECRET: z.string().optional().default(""),
+  /** Public base URL of this API, used for OAuth redirects. Falls back to RENDER_EXTERNAL_URL, then localhost. */
+  PUBLIC_URL: z.string().optional().default(""),
+  /** Shared secret for POST /v1/cron/tick, so an external scheduler can wake a sleeping free-tier server. */
+  CRON_SECRET: z.string().optional().default(""),
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
 });
 
 type Parsed = z.infer<typeof serverEnvSchema>;
-export type ServerEnv = Omit<Parsed, "API_PORT" | "WEB_ORIGINS"> & {
+export type ServerEnv = Omit<Parsed, "API_PORT" | "WEB_ORIGINS" | "AI_WORKER"> & {
   API_PORT: number;
+  AI_WORKER: boolean;
+  /** Base URL for OAuth redirects (no trailing slash). */
+  publicUrl: string;
   webOrigins: string[];
   registrationEmails: string[];
   databaseCaCert: string;
@@ -73,6 +90,8 @@ export function loadServerEnv(source: Record<string, string | undefined> = proce
   return {
     ...env,
     API_PORT: env.API_PORT ?? env.PORT ?? 4000,
+    AI_WORKER: env.AI_WORKER ?? env.NODE_ENV !== "test",
+    publicUrl: (env.PUBLIC_URL || env.RENDER_EXTERNAL_URL || `http://127.0.0.1:${env.API_PORT ?? env.PORT ?? 4000}`).replace(/\/$/, ""),
     webOrigins: origins,
     registrationEmails: csv(env.REGISTRATION_EMAILS).map((e) => e.toLowerCase()),
     databaseCaCert: env.DATABASE_CA_CERT.replace(/\\n/g, "\n").trim(),

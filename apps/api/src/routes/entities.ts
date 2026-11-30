@@ -2,11 +2,13 @@ import { asc, gte, lte, type SQL } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { assignments, calendarEvents, classes, notes, type Database } from "@pc/database";
 import type {
+  AssignmentDetails,
   AssignmentDTO,
   AssignmentKind,
   AssignmentStatus,
   CalendarEventDTO,
   ClassDTO,
+  DueCertainty,
   EventCategory,
   NoteDTO,
   Priority,
@@ -53,6 +55,8 @@ export const assignmentToDTO = (r: typeof assignments.$inferSelect): AssignmentD
   status: r.status as AssignmentStatus,
   priority: r.priority as Priority,
   dueAt: iso(r.dueAt),
+  dueCertainty: r.dueCertainty as DueCertainty,
+  details: (r.details ?? {}) as AssignmentDetails,
   completedAt: iso(r.completedAt),
   source: r.source as SourceKind,
 });
@@ -99,9 +103,12 @@ export function registerEntityRoutes(app: FastifyInstance, db: Database) {
     patchSchema: assignmentPatch,
     orderBy: (t) => [asc(t.dueAt), asc(t.createdAt)],
     // completedAt is server-controlled and always consistent with status.
-    transform: (values) => {
-      if (!("status" in values)) return values;
-      return { ...values, completedAt: values.status === "done" ? new Date() : null };
+    transform: (values, existing) => {
+      const out = { ...values };
+      if ("status" in values) out.completedAt = values.status === "done" ? new Date() : null;
+      // A date the user sets by hand is a confirmed date unless they say otherwise.
+      if (!("dueCertainty" in values) && ("dueAt" in values || existing === null)) out.dueCertainty = values.dueAt ? "confirmed" : "unknown";
+      return out;
     },
   });
 

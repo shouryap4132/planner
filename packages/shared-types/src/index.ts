@@ -13,6 +13,10 @@ export type AssignmentStatus = (typeof ASSIGNMENT_STATUSES)[number];
 export const ASSIGNMENT_KINDS = ["assignment", "exam", "quiz", "project", "reading", "other"] as const;
 export type AssignmentKind = (typeof ASSIGNMENT_KINDS)[number];
 
+/** How firm a due date is. Only "confirmed" dates are treated as real deadlines. */
+export const DUE_CERTAINTIES = ["confirmed", "tentative", "unknown"] as const;
+export type DueCertainty = (typeof DUE_CERTAINTIES)[number];
+
 export const PRIORITIES = ["low", "normal", "high"] as const;
 export type Priority = (typeof PRIORITIES)[number];
 
@@ -79,8 +83,17 @@ export interface AssignmentDTO extends SyncedRecord {
   status: AssignmentStatus;
   priority: Priority;
   dueAt: string | null;
+  dueCertainty: DueCertainty;
+  /** Topics, study material and follow-ups extracted from sources. */
+  details: AssignmentDetails;
   completedAt: string | null;
   source: SourceKind;
+}
+
+export interface AssignmentDetails {
+  topics?: string[];
+  studyMaterial?: string[];
+  followUps?: string[];
 }
 
 export interface CalendarEventDTO extends SyncedRecord {
@@ -152,4 +165,232 @@ export interface ApiErrorBody {
   error: string;
   message: string;
   details?: unknown;
+}
+
+// ── AI intelligence ─────────────────────────────────────────────────────────
+
+export type ReconcileOutcome = "new" | "duplicate" | "deadline_change" | "conflict" | "possible_duplicate";
+
+/** How an extracted item relates to what's already in the database. */
+export interface MatchSummary {
+  outcome: ReconcileOutcome;
+  assignmentId?: string;
+  assignmentTitle?: string;
+  /** The existing record's due date, for comparison. */
+  currentDueAt?: string | null;
+  score?: number;
+  note?: string;
+}
+
+export const EXTRACTED_TYPES = ["assignment", "exam", "quiz", "project", "reading", "announcement", "other"] as const;
+export type ExtractedType = (typeof EXTRACTED_TYPES)[number];
+
+/** One academic item Claude found in a capture, email or feed, after validation and date resolution. */
+export interface ExtractedItem {
+  key: string;
+  type: ExtractedType;
+  /** "new" item, an explicit "deadline_change", a "cancellation", or plain "info". */
+  action: "new" | "deadline_change" | "cancellation" | "info";
+  title: string;
+  description: string | null;
+  classId: string | null;
+  /** Local calendar date (YYYY-MM-DD) in the user's timezone, only when the source states or clearly implies it. */
+  dueDate: string | null;
+  dueTime: string | null;
+  /** UTC instant derived from dueDate/dueTime in the user's timezone. */
+  dueAt: string | null;
+  dueCertainty: DueCertainty;
+  /** Verbatim words from the source that the date came from. */
+  dateEvidence: string | null;
+  topics: string[];
+  studyMaterial: string[];
+  followUps: string[];
+  requiresCalendarEntry: boolean;
+  confidence: ConfidenceLevel;
+  /** Claude's plain-language explanation of how it read this item. */
+  interpretation: string;
+  uncertainty: string | null;
+  match: MatchSummary;
+}
+
+export interface CaptureResult {
+  summary: string;
+  classId: string | null;
+  classConfidence: ConfidenceLevel;
+  /** Set when the class could not be determined and the user must choose. */
+  classQuestion: string | null;
+  topicsCovered: string[];
+  announcements: string[];
+  questions: string[];
+  items: (ExtractedItem & { status: "pending" | "applied" | "rejected"; appliedEntityId?: string | null })[];
+}
+
+export interface CaptureDTO {
+  id: string;
+  classId: string | null;
+  text: string;
+  status: "processing" | "ready" | "needs_class" | "applied" | "partial" | "rejected" | "failed";
+  result: CaptureResult | null;
+  error: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ReviewItemDTO {
+  id: string;
+  kind: "proposal" | "conflict" | "clarification" | "possible_duplicate" | "approval";
+  title: string;
+  reason: string | null;
+  sourceKind: SourceKind | null;
+  confidence: ConfidenceLevel | null;
+  proposal: Record<string, unknown>;
+  evidence: { source: string; text: string; at?: string | null; link?: string | null }[];
+  status: "pending" | "approved" | "rejected";
+  createdAt: string;
+}
+
+export interface NotificationDTO {
+  id: string;
+  kind: string;
+  title: string;
+  body: string | null;
+  link: string | null;
+  count: number;
+  readAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface EmailDTO {
+  id: string;
+  sourceKind: SourceKind;
+  from: string;
+  to: string | null;
+  subject: string;
+  snippet: string | null;
+  body?: string | null;
+  receivedAt: string;
+  classId: string | null;
+  relevant: boolean | null;
+  summary: string | null;
+}
+
+export interface ChatAction {
+  tool: string;
+  summary: string;
+  entity?: string;
+  entityId?: string;
+  /** True when the action was turned into an approval request instead of being executed. */
+  pending?: boolean;
+  ok: boolean;
+}
+
+export interface ChatMessageDTO {
+  id: number;
+  role: "user" | "assistant";
+  text: string;
+  actions: ChatAction[];
+  createdAt: string;
+}
+
+export interface ConversationDTO {
+  id: string;
+  title: string;
+  updatedAt: string;
+}
+
+export interface PriorityItemDTO {
+  assignmentId: string;
+  title: string;
+  classId: string | null;
+  kind: AssignmentKind;
+  dueAt: string | null;
+  score: number;
+  reasons: string[];
+  bucket: "urgent" | "soon" | "prepare" | "later";
+}
+
+export interface StudySessionProposal {
+  title: string;
+  classId: string | null;
+  assignmentId: string | null;
+  startsAt: string;
+  endsAt: string;
+  reason: string;
+}
+
+export interface BriefingContent {
+  generatedAt: string;
+  timezone: string;
+  range: { from: string; to: string };
+  schedule: { id: string; title: string; startsAt: string; endsAt: string; allDay: boolean; classId: string | null }[];
+  dueToday: { id: string; title: string; dueAt: string | null; classId: string | null; kind: AssignmentKind }[];
+  dueSoon: { id: string; title: string; dueAt: string | null; classId: string | null; kind: AssignmentKind }[];
+  exams: { id: string; title: string; dueAt: string | null; classId: string | null; kind: AssignmentKind }[];
+  incomplete: number;
+  tentative: { id: string; title: string; dueAt: string | null }[];
+  emails: { id: string; subject: string; from: string; receivedAt: string; summary: string | null }[];
+  classUpdates: { id: string; classId: string | null; summary: string; at: string }[];
+  announcements: { text: string; classId: string | null; at: string }[];
+  conflicts: { a: string; b: string; at: string }[];
+  overloadedDays: { date: string; count: number }[];
+  priorities: PriorityItemDTO[];
+  studyPlan: StudySessionProposal[];
+}
+
+export interface BriefingDTO {
+  id: string;
+  kind: "daily" | "weekly";
+  periodKey: string;
+  content: BriefingContent;
+  narrative: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export const AUTOMATION_MODES = ["auto", "review", "off"] as const;
+export type AutomationMode = (typeof AUTOMATION_MODES)[number];
+
+export interface SourceAutomation {
+  /** "auto": apply clear, trusted updates; "review": everything goes to the inbox; "off": ignore. */
+  mode: AutomationMode;
+  autoCreate: boolean;
+  autoUpdateDeadlines: boolean;
+  /** Lowest confidence that may be applied automatically. */
+  minConfidence: "high" | "medium";
+  /** Only act on items that are clearly academic (conservative mode for personal inboxes). */
+  academicOnly: boolean;
+}
+
+export interface AutomationConfig {
+  sources: Record<SourceKind, SourceAutomation>;
+  briefings: {
+    daily: { enabled: boolean; at: string };
+    weekly: { enabled: boolean; weekday: number; at: string };
+  };
+  /** Add proposed study sessions to the calendar without asking. Off by default. */
+  autoScheduleStudy: boolean;
+  /** Remind about deadlines this many hours ahead (0 = off). */
+  dueReminderHours: number;
+}
+
+export interface ConnectionDTO {
+  id: string;
+  kind: SourceKind;
+  label: string;
+  status: "disconnected" | "connecting" | "connected" | "error" | "reauth_required";
+  account: string | null;
+  lastSyncedAt: string | null;
+  lastError: string | null;
+}
+
+export interface AiStatusDTO {
+  /** True when the server has an Anthropic API key. */
+  claude: boolean;
+  model: string;
+  /** True when Google OAuth credentials are configured, so Gmail can be connected. */
+  google: boolean;
+  pendingReview: number;
+  unreadNotifications: number;
+  jobs: { queued: number; failed: number; dead: number };
 }
