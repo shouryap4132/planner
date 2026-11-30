@@ -7,7 +7,9 @@ import { PGlite } from "@electric-sql/pglite";
 import { PGLiteSocketServer } from "@electric-sql/pglite-socket";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadServerEnv } from "@pc/config";
-import { openDatabase, postgresConnection, type DbHandle } from "@pc/database";
+import { X509Certificate } from "node:crypto";
+import { defaultCaFor, openDatabase, postgresConnection, type DbHandle } from "@pc/database";
+import { SUPABASE_ROOT_CA_2021 } from "../../../packages/database/src/supabase-ca.ts";
 import { buildApp } from "../src/app.ts";
 import { user } from "./helpers.ts";
 
@@ -70,6 +72,18 @@ describe("API on node-postgres (production driver)", () => {
     expect(verify.connectionString).toContain("application_name=planner");
     expect(postgresConnection({ kind: "postgres", url: base, ssl: "require" }).ssl).toEqual({ rejectUnauthorized: false });
     expect(postgresConnection({ kind: "postgres", url: base, ssl: "disable" }).ssl).toBe(false);
+  });
+
+  it("verifies Supabase hosts against the built-in Supabase root CA", () => {
+    const supa = postgresConnection({ kind: "postgres", url: "postgresql://u:p@aws-2-us-east-1.pooler.supabase.com:5432/postgres" });
+    expect(supa.ssl).toEqual({ rejectUnauthorized: true, ca: SUPABASE_ROOT_CA_2021 });
+    // An explicit CA wins; other hosts use the system CAs; lookalike domains get nothing.
+    expect(postgresConnection({ kind: "postgres", url: "postgresql://u:p@db.x.supabase.co/postgres", ca: "PEM" }).ssl).toEqual({ rejectUnauthorized: true, ca: "PEM" });
+    expect(defaultCaFor("db.example.com")).toBeUndefined();
+    expect(defaultCaFor("evilsupabase.com")).toBeUndefined();
+    const cert = new X509Certificate(SUPABASE_ROOT_CA_2021);
+    expect(cert.subject).toContain("CN=Supabase Root 2021 CA");
+    expect(cert.fingerprint256).toBe("80:70:25:AD:50:D4:ED:21:9D:2C:9C:7D:29:9C:00:4F:82:4E:B0:0C:F7:F6:5A:FE:F6:07:D0:7B:72:E6:CA:FA");
   });
 
   it("fails with a helpful message when the database is unreachable", async () => {

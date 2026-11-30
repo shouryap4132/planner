@@ -27,9 +27,8 @@ services:
       # Supabase's IPv6-only direct host). Replace [YOUR-PASSWORD] in it.
       - key: DATABASE_URL
         sync: false
-      # Supabase → Database settings → SSL Configuration → Download certificate; paste its contents.
-      - key: DATABASE_CA_CERT
-        sync: false
+      # DATABASE_CA_CERT is optional: Supabase's root CA is built in. Set it only for another
+      # provider that signs with a private CA.
       - key: DATABASE_SSL
         value: verify
       - key: DATABASE_POOL_MAX

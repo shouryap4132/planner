@@ -6,7 +6,7 @@ _Last updated: 2026-11-29. Milestone 3 (deployment setup: Supabase + Render free
 
 Supabase is the Postgres database. Our API, which also serves the web app, runs as one free Render web service via `render.yaml`. Step-by-step guide: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
-- **Supabase-ready database connection:** TLS verified against Supabase's CA (`DATABASE_CA_CERT`), session-pooler friendly, small pool, `sslmode` in URLs can't silently weaken TLS, connection errors show the root cause and a hint.
+- **Supabase-ready database connection:** TLS verified against Supabase's root CA (built in; checked live against the real pooler; `DATABASE_CA_CERT` overrides), session-pooler friendly, small pool, `sslmode` in URLs can't silently weaken TLS, connection errors show the root cause and a hint.
 - **Supabase API lockdown (security):** Supabase auto-exposes `public` tables to its `anon`/`authenticated` roles; I confirmed with a simulation that this would leak `users` (password hashes). Fixed with RLS on every table (migration 0001) plus revoked grants on current and future tables (0002). Tests prove both roles are denied and new tables must enable RLS.
 - **Registration allowlist** (`REGISTRATION_EMAILS`): only your email can sign up on the public URL.
 - **Render specifics:** uses `PORT` and `RENDER_EXTERNAL_URL` automatically.
