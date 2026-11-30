@@ -4,7 +4,20 @@
  * process, which holds the session token. Neither renderer ever sees a raw token.
  */
 import type {
+  AiStatusDTO,
   AssignmentDTO,
+  AutomationConfig,
+  BriefingDTO,
+  CaptureDTO,
+  ChatAction,
+  ChatMessageDTO,
+  ConnectionDTO,
+  ConversationDTO,
+  EmailDTO,
+  NotificationDTO,
+  PriorityItemDTO,
+  ReviewItemDTO,
+  StudySessionProposal,
   CalendarEventDTO,
   ChangeDTO,
   ChangesResponse,
@@ -108,10 +121,80 @@ export function createApi(transport: Transport) {
     sync: {
       changes: (since: number) => call<ChangesResponse>("GET", `/v1/sync/changes?since=${since}`),
     },
+    ai: {
+      status: () => call<AiStatusDTO>("GET", "/v1/ai/status"),
+      captures: {
+        list: (classId?: string) => call<CaptureDTO[]>("GET", `/v1/ai/captures${classId ? `?classId=${classId}` : ""}`),
+        get: (id: string) => call<CaptureDTO>("GET", `/v1/ai/captures/${id}`),
+        create: (text: string, classId?: string | null) => call<CaptureDTO>("POST", "/v1/ai/captures", { text, classId: classId ?? null }),
+        setClass: (id: string, classId: string) => call<CaptureDTO>("POST", `/v1/ai/captures/${id}/class`, { classId }),
+        apply: (id: string, items: CaptureItemDecision[]) => call<{ capture: CaptureDTO; applied: string[] }>("POST", `/v1/ai/captures/${id}/apply`, { items }),
+      },
+      review: {
+        list: (status: "pending" | "approved" | "rejected" = "pending") => call<ReviewItemDTO[]>("GET", `/v1/ai/review?status=${status}`),
+        decide: (id: string, body: { decision: "approve" | "reject"; resolution?: Resolution; edits?: CaptureItemDecision["edits"] }) =>
+          call<{ status: string; summary: string }>("POST", `/v1/ai/review/${id}`, body),
+      },
+      notifications: {
+        list: () => call<NotificationDTO[]>("GET", "/v1/ai/notifications"),
+        read: (ids?: string[]) => call<{ ok: true }>("POST", "/v1/ai/notifications/read", ids ? { ids } : {}),
+      },
+      emails: {
+        list: (q: { classId?: string; relevant?: boolean } = {}) =>
+          call<EmailDTO[]>("GET", `/v1/ai/emails?${new URLSearchParams({ ...(q.classId ? { classId: q.classId } : {}), ...(q.relevant !== undefined ? { relevant: String(q.relevant) } : {}) })}`),
+        get: (id: string) => call<EmailDTO>("GET", `/v1/ai/emails/${id}`),
+      },
+      chat: {
+        conversations: () => call<ConversationDTO[]>("GET", "/v1/ai/conversations"),
+        messages: (id: string) => call<ChatMessageDTO[]>("GET", `/v1/ai/conversations/${id}/messages`),
+        remove: (id: string) => call<void>("DELETE", `/v1/ai/conversations/${id}`),
+        send: (body: { conversationId?: string | null; message: string; classId?: string | null }) =>
+          call<{ conversationId: string; reply: ChatMessageDTO; actions: ChatAction[] }>("POST", "/v1/ai/chat", body),
+      },
+      briefings: {
+        latest: (kind: "daily" | "weekly") => call<BriefingDTO | null>("GET", `/v1/ai/briefings/latest?kind=${kind}`),
+        generate: (kind: "daily" | "weekly") => call<BriefingDTO>("POST", "/v1/ai/briefings", { kind }),
+      },
+      priorities: () => call<{ items: PriorityItemDTO[]; overloadedDays: { date: string; count: number }[]; studyPlan: StudySessionProposal[] }>("GET", "/v1/ai/priorities"),
+      automation: {
+        get: () => call<AutomationConfig>("GET", "/v1/ai/automation"),
+        update: (patch: DeepPartial<AutomationConfig>) => call<AutomationConfig>("PATCH", "/v1/ai/automation", patch),
+      },
+      jobs: {
+        list: () => call<AiJobDTO[]>("GET", "/v1/ai/jobs"),
+        retry: (id: string) => call<{ ok: true }>("POST", `/v1/ai/jobs/${id}/retry`),
+      },
+    },
+    integrations: {
+      list: () => call<ConnectionDTO[]>("GET", "/v1/integrations"),
+      addCanvasIcs: (url: string, label?: string) => call<ConnectionDTO>("POST", "/v1/integrations/canvas-ics", { url, label }),
+      startGoogle: (kind: "gmail_main" | "gmail_school" | "palomar_email") => call<{ url: string }>("POST", "/v1/integrations/google/start", { kind }),
+      sync: (id: string) => call<{ ok: true }>("POST", `/v1/integrations/${id}/sync`),
+      remove: (id: string) => call<void>("DELETE", `/v1/integrations/${id}`),
+    },
   };
 }
 
 export type Api = ReturnType<typeof createApi>;
+
+export type Resolution = "use_new" | "keep_current" | "same" | "separate";
+export interface CaptureItemDecision {
+  key: string;
+  approve: boolean;
+  resolution?: Resolution;
+  edits?: Partial<{ title: string; type: string; classId: string | null; dueDate: string | null; dueTime: string | null; dueCertainty: string; description: string | null }>;
+}
+export interface AiJobDTO {
+  id: string;
+  kind: string;
+  status: "queued" | "running" | "succeeded" | "failed" | "dead";
+  attempts: number;
+  lastError: string | null;
+  updatedAt: string;
+  runAt: string;
+  steps: string[] | null;
+}
+type DeepPartial<T> = { [K in keyof T]?: T[K] extends object ? DeepPartial<T[K]> : T[K] };
 
 // ── Realtime ────────────────────────────────────────────────────────────────
 

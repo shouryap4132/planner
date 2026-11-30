@@ -263,11 +263,30 @@ describe("briefings and prioritization", () => {
   });
 
   it("sends one reminder per deadline, on schedule", async () => {
-    await u.call("PUT" as "POST", "/v1/ai/automation", { briefings: { daily: { enabled: false }, weekly: { enabled: false } } });
+    await u.call("PATCH", "/v1/ai/automation", { briefings: { daily: { enabled: false }, weekly: { enabled: false } } });
     await engine().schedule();
     await engine().schedule();
     const due = await ctx.db.select().from(notifications).where(and(eq(notifications.userId, u.id), eq(notifications.kind, "due_soon")));
     expect(due.map((d) => d.title)).toEqual(["Due soon: Lab write-up"]);
+  });
+
+  it("adds study sessions automatically only when enabled, once, and never over existing events", async () => {
+    llm.fallback = text("Briefing.");
+    await engine().enqueue(u.id, "briefing", "b-off", { kind: "weekly" });
+    await run();
+    expect((await ctx.db.select().from(calendarEvents).where(eq(calendarEvents.userId, u.id))).length).toBe(1); // only the lecture
+
+    await u.call("PATCH", "/v1/ai/automation", { autoScheduleStudy: true });
+    await engine().enqueue(u.id, "briefing", "b-on", { kind: "weekly" });
+    await engine().enqueue(u.id, "briefing", "b-on-again", { kind: "weekly" });
+    await run();
+    const evs = await ctx.db.select().from(calendarEvents).where(eq(calendarEvents.userId, u.id));
+    const study = evs.filter((e) => e.category === "study");
+    expect(study.length).toBeGreaterThan(0);
+    expect(new Set(study.map((e) => e.startsAt.toISOString())).size).toBe(study.length); // no duplicates
+    const lecture = evs.find((e) => e.title === "Chemistry lecture")!;
+    for (const st of study) expect(st.startsAt < lecture.endsAt && lecture.startsAt < st.endsAt).toBe(false);
+    llm.fallback = null;
   });
 
   it("queues the scheduled daily briefing once", async () => {

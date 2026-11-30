@@ -1,7 +1,8 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { CalendarDays, CalendarPlus, GraduationCap, ListTodo, Monitor, Moon, Plus, Search, Settings, Sun, Sunrise } from "lucide-react";
+import { CalendarDays, CalendarPlus, GraduationCap, Inbox as InboxIcon, ListTodo, Monitor, Moon, NotebookPen, Plus, Search, Settings, Sparkles, Sun, Sunrise } from "lucide-react";
 import { useLocation } from "wouter";
 import { Dialog, Kbd, cn } from "@pc/ui";
+import { useClassCapture } from "../components/Capture.tsx";
 import { useComposer } from "../components/editors.tsx";
 import { useAssignments, useClasses } from "../data/queries.ts";
 import { useTheme } from "../theme.tsx";
@@ -17,6 +18,7 @@ interface Command {
 export function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [, navigate] = useLocation();
   const composer = useComposer();
+  const capture = useClassCapture();
   const { setPreference } = useTheme();
   const assignments = useAssignments();
   const classes = useClasses();
@@ -32,6 +34,9 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
       { id: "go-cal", label: "Go to Calendar", icon: <CalendarDays className="size-4" />, run: () => navigate("/calendar") },
       { id: "go-tasks", label: "Go to Tasks", icon: <ListTodo className="size-4" />, run: () => navigate("/tasks") },
       { id: "go-classes", label: "Go to Classes", icon: <GraduationCap className="size-4" />, run: () => navigate("/classes") },
+      { id: "capture", label: "Class Capture: tell Claude what happened in class", hint: "C", icon: <NotebookPen className="size-4" />, run: () => capture.open() },
+      { id: "go-assistant", label: "Ask the assistant", icon: <Sparkles className="size-4" />, run: () => navigate("/assistant") },
+      { id: "go-inbox", label: "Go to Inbox", icon: <InboxIcon className="size-4" />, run: () => navigate("/inbox") },
       { id: "go-settings", label: "Open Settings", icon: <Settings className="size-4" />, run: () => navigate("/settings") },
       { id: "t-light", label: "Theme: Light", icon: <Sun className="size-4" />, run: () => setPreference("light") },
       { id: "t-dark", label: "Theme: Dark", icon: <Moon className="size-4" />, run: () => setPreference("dark") },
@@ -52,7 +57,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
     const needle = q.trim().toLowerCase();
     if (!needle) return base;
     return [...base, ...items].filter((c) => c.label.toLowerCase().includes(needle)).slice(0, 30);
-  }, [q, classes.data, assignments.data, composer, navigate, setPreference]);
+  }, [q, classes.data, assignments.data, composer, capture, navigate, setPreference]);
 
   const run = (c: Command | undefined) => {
     if (!c) return;

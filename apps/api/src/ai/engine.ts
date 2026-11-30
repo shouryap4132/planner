@@ -1,8 +1,8 @@
 import { and, eq, inArray, isNull, lt, lte, ne, gte, or, sql } from "drizzle-orm";
 import type { ServerEnv } from "@pc/config";
-import { aiJobs, assignments, briefings, captures, emails, externalSources, users, type Database } from "@pc/database";
+import { aiJobs, assignments, briefings, captures, emails, externalSources, sourceRefs, users, type Database } from "@pc/database";
 import { IntegrationError } from "@pc/integrations";
-import type { ChangeDTO } from "@pc/shared-types";
+import type { ChangeDTO, StudySessionProposal } from "@pc/shared-types";
 import { syncSource } from "../integrations/sources.ts";
 import { loadUserSettings } from "./automation.ts";
 import { generateBriefing } from "./briefing.ts";
@@ -178,13 +178,32 @@ export class AiEngine {
       case "sync_source":
         return syncSource(this, String(p.sourceId), (p.trigger as "manual") ?? "scheduled");
       case "briefing": {
-        const { tz } = await loadUserSettings(this.db, job.userId);
+        const { tz, automation } = await loadUserSettings(this.db, job.userId);
         const r = await generateBriefing(this.db, this.llm, job.userId, p.kind as "daily" | "weekly", this.now(), tz, { notify: true });
-        return { briefingId: r.briefing.id, changed: r.changed };
+        const scheduled = automation.autoScheduleStudy ? await this.scheduleStudy(job.userId, r.briefing.content.studyPlan) : 0;
+        return { briefingId: r.briefing.id, changed: r.changed, scheduledStudySessions: scheduled };
       }
       default:
         throw new PermanentError(`Unknown job kind ${job.kind}`);
     }
+  }
+
+  /**
+   * Adds proposed study sessions to the calendar (only when the user enabled automatic scheduling).
+   * Proposals are already placed in free time; each is added at most once, and nothing existing moves.
+   */
+  async scheduleStudy(userId: string, plan: StudySessionProposal[]) {
+    let added = 0;
+    for (const s of plan) {
+      const externalId = `study:${s.assignmentId}:${s.startsAt}`;
+      const [seen] = await this.db.select({ id: sourceRefs.id }).from(sourceRefs).where(and(eq(sourceRefs.userId, userId), eq(sourceRefs.sourceKind, "manual"), eq(sourceRefs.externalId, externalId)));
+      if (seen) continue;
+      const ev = await this.store.createEvent(userId, { title: s.title, classId: s.classId, category: "study", description: s.reason, startsAt: new Date(s.startsAt), endsAt: new Date(s.endsAt), source: "manual" }, { sourceKind: "manual", reason: "Automatic study scheduling" });
+      await this.store.linkSource(userId, { sourceKind: "manual", externalId, entity: "event", entityId: ev.id, snapshot: s });
+      added++;
+    }
+    if (added) await notify(this.db, userId, { kind: "new_item", title: `Added ${added} study session${added > 1 ? "s" : ""}`, body: "Placed in free time before your tests. Edit or delete them like any event.", link: "/calendar", groupKey: "study:auto" });
+    return added;
   }
 
   /** Periodic work: source syncs, deadline reminders, scheduled briefings. */
@@ -217,7 +236,7 @@ export class AiEngine {
           await notify(this.db, userId, {
             kind: "due_soon",
             title: `Due soon: ${a.title}`,
-            body: `Due ${localDate(a.dueAt!, tz)} at ${localTime(a.dueAt!, tz)}`,
+            body: `Due ${new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(a.dueAt!)}`,
             link: `/tasks?focus=${a.id}`,
             groupKey: `due:${a.id}:${a.dueAt!.toISOString()}`,
             once: true,

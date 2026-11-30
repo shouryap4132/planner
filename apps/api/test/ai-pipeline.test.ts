@@ -345,7 +345,7 @@ describe("Class Capture", () => {
 
 describe("automation settings and notifications", () => {
   it("settings change what is applied automatically", async () => {
-    const put = await u.call("PUT" as "POST", "/v1/ai/automation", { sources: { gmail_school: { mode: "review" } }, dueReminderHours: 48 });
+    const put = await u.call("PATCH", "/v1/ai/automation", { sources: { gmail_school: { mode: "review" } }, dueReminderHours: 48 });
     expect(put.statusCode).toBe(200);
     expect(put.json().sources.gmail_school).toMatchObject({ mode: "review", autoCreate: true });
     expect((await u.call("GET", "/v1/ai/automation")).json().dueReminderHours).toBe(48);
@@ -355,7 +355,7 @@ describe("automation settings and notifications", () => {
     await run();
     expect(await myAssignments()).toEqual([]);
     expect(((await u.call("GET", "/v1/ai/review")).json() as unknown[]).length).toBe(1);
-    expect((await u.call("PUT" as "POST", "/v1/ai/automation", { sources: { gmail_school: { mode: "sometimes" } } })).statusCode).toBe(400);
+    expect((await u.call("PATCH", "/v1/ai/automation", { sources: { gmail_school: { mode: "sometimes" } } })).statusCode).toBe(400);
   });
 
   it("groups related notifications instead of spamming, and marks them read", async () => {

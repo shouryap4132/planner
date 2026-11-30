@@ -1,6 +1,99 @@
 # Project Status
 
-_Last updated: 2026-11-30. Milestone 3 deployed: live on Render (free) with Supabase Postgres._
+_Last updated: 2026-11-30. Milestone 4 (AI intelligence engine) built and tested locally; it needs a redeploy plus your API keys to run live._
+
+## 🧠 Milestone 4: AI intelligence and automation (built; awaiting keys and a redeploy)
+
+Prompt 03. Setup guide: [docs/AI_SETUP.md](docs/AI_SETUP.md).
+
+**Audit first.** The prompt assumed working integrations and a Claude chat. Neither existed: there was only the `decide()` policy gate, an integration interface, and unused tables (`emails`, `review_items`, `notifications`, `source_refs`, `external_sources`, `sync_runs`). Everything below was built on top of those.
+
+### Implemented
+- **One reusable pipeline** (`apps/api/src/ai/pipeline.ts`) for email, Canvas and Class Capture:
+  - Steps: normalize → relevance → classify/extract (Claude structured output) → class → dates → search existing → duplicates/conflicts → decide → apply or request approval → source refs → history.
+  - Each job stores its step log.
+- **Dates done safely:**
+  - A date is kept only if its quoted wording appears in the source.
+  - Vague dates are stored as `tentative`, never `confirmed`.
+  - Dates are converted in your timezone, DST included.
+  - A reference calendar resolves "next Monday".
+  - The sending date is labelled as not-a-deadline.
+- **Reconciliation:**
+  - One canonical assignment with source refs from Canvas, email and Class Capture.
+  - Matching uses exact provider ids first, then title, kind, class and date.
+  - Explicit extensions update the record and keep the old date in `record_history`.
+  - Disagreements become conflicts for review; nothing is chosen silently.
+- **Automation:**
+  - Per-source rules sit on top of `decide()`. Defaults from the brief:
+    - Canvas and school Gmail: auto.
+    - Palomar: auto for clear items.
+    - Personal Gmail: review, academic mail only.
+  - Always need approval: conflicts, tentative dates, unclear classes, cancellations, and changes to dates you entered.
+  - Editable in Settings.
+- **Claude tool system:** all 25 tools from the brief, plus `create_event` safeguards.
+  - Every tool input is validated with zod.
+  - Every query is scoped to the signed-in user.
+  - Every call is logged in `ai_tool_calls`.
+  - Deletions become approval requests.
+  - Events won't be scheduled over existing ones without consent.
+  - Chat history is stored as full API content and replayed exactly; a failed turn never corrupts it.
+- **Class Capture:** natural-language input, class auto-detection (class page first, otherwise it asks), and a structured preview.
+  - In the preview you can approve all or individual items, edit fields, reject, see "why Claude read it this way", and resolve conflicts and duplicates.
+  - Nothing is saved before approval. Captures become class history.
+- **Academic memory:** relational retrieval of open items, past captures, topics, deadline history, notes and class emails, each labelled with its provenance. Embeddings were not added because structured queries cover the use cases; see limitations.
+- **Briefings:** daily and weekly briefings built from database rows.
+  - Claude only narrates the facts, and the narrative is optional (facts-only without a key).
+  - Generated on schedule or on demand.
+  - An unchanged briefing doesn't notify again or call Claude again.
+- **Prioritization:** ranking from stored facts only (no invented difficulty), overloaded days, overlaps, and study-session proposals in free time. Proposals are added only on click, or automatically if you enable that setting.
+- **Background jobs:** durable `ai_jobs` with idempotency keys.
+  - Retries use exponential backoff and give up after 5 attempts with a notification.
+  - Stuck jobs are recovered, and retrying never duplicates work.
+  - The scheduler runs syncs (every 20 min), deadline reminders (once each) and briefings.
+  - `POST /v1/cron/tick` lets a free cron service wake the sleeping server.
+- **Notifications:** created for new items and tests, moved deadlines, conflicts, approvals, sync errors, failed jobs, announcements, briefings and reminders. They are grouped with counts and link to the relevant screen.
+- **Connectors:**
+  - **Canvas ICS:** real parser; the private URL is encrypted; SSRF-guarded fetch (https only, no internal addresses).
+  - **Gmail:** OAuth with PKCE, read-only scope, encrypted tokens, incremental sync via history id, re-auth detection. Works for both Gmail accounts, and for Palomar if it's Google-hosted.
+- **UI:**
+  - Assistant (chat) screen and Inbox (to review, notifications, school email).
+  - Class Capture dialog (sidebar, the `C` key, class pages, Ctrl+K).
+  - Briefing and Priorities on Today; class update history on class pages.
+  - Settings: Connections, AI automation and AI activity (with retry).
+  - "Date not confirmed" badges on tasks.
+- **Desktop:** app icon, plus Desktop and Start-menu shortcuts (`apps/desktop/scripts/install-shortcuts.ps1`).
+
+### Verified
+- **130 automated tests pass** (API 109 · calendar-core 7 · client 6 · AI policy 5 · theme 3).
+- The AI tests replace Claude with scripted responses and assert the real database changes:
+  - extraction and validation, timezones/DST, class identification;
+  - duplicates across three sources, conflicts, deadline changes with history;
+  - Class Capture approve/edit/reject, academic memory;
+  - automation rules, approvals, notification grouping, user isolation;
+  - job retries, backoff, dead-lettering, stale recovery, idempotency;
+  - tool chaining, validation and authorization, deletion approval, overlap refusal, chat failure recovery;
+  - briefings and priorities;
+  - Canvas ICS sync and re-sync;
+  - the Gmail OAuth flow and sync against a stubbed Google API.
+- Checked in the browser (local dev server):
+  - Today shows a briefing and priorities from real data (it found a real event overlap).
+  - Class Capture, Settings (a setting saved to the server), Inbox (real deadline reminders), the Assistant, and class pages all render.
+  - The phone layout has no horizontal overflow.
+  - The SSRF guard rejected an internal feed URL.
+- Production bundle smoke test: migrations bundled, AI routes require auth, cron requires its secret, a forged OAuth state is rejected.
+
+### Not verified (needs your credentials)
+- **Real Claude responses.** No API key was available, so extraction quality, prompts and tool use against the live model are untested. Tests prove only that our code handles responses correctly.
+- **Real Gmail** (needs a Google OAuth client) and **real Canvas feed** (needs your link).
+- **Palomar:** provider not verified (see AI_SETUP.md §3).
+
+### Limitations
+- Gmail push (Pub/Sub) isn't set up; polling every ~20 min while the server is awake (or woken by cron).
+- Google "Testing" apps get 7-day refresh tokens, so Gmail needs reconnecting weekly unless the app is published (which requires Google's review for the Gmail scope).
+- Canvas API (token-based) and Google Calendar two-way sync aren't built. Items removed from a Canvas feed are not deleted here.
+- No embeddings or semantic search (structured search only).
+- Chat replies aren't streamed (a spinner shows while Claude works). The Assistant and Capture need a connection, so they are unavailable offline on desktop.
+- The `automation_rules` table is unused; settings live in `user_preferences.automation`.
 
 ## ✅ Milestone 3: Deployment (live)
 
@@ -9,7 +102,7 @@ _Last updated: 2026-11-30. Milestone 3 deployed: live on Render (free) with Supa
   - a login query reaches the database (wrong credentials → 401, not 500);
   - the registration allowlist refuses other emails (403);
   - HSTS, nosniff, frame and referrer headers are present.
-- **Still to do:** your first sign-up, then `ALLOW_REGISTRATION=false`; build the Windows app against the Render URL.
+- Windows app built against the Render URL; Desktop and Start-menu shortcuts installed.
 
 Supabase is the Postgres database. Our API, which also serves the web app, runs as one free Render web service via `render.yaml`. Step-by-step guide: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
@@ -72,7 +165,6 @@ API 19 · offline engine 12 (against the real API) · calendar-core 7 · client/
 
 ## Next up (roadmap order)
 
-1. **Phase 2 remainder:** month view, drag to move/resize events, recurring class meetings, notes UI, reminders/notifications, Windows installer + tray.
-2. **Phase 3, AI:** server-side Claude service, Class Capture, structured extraction → `Proposal` → `decide()` → apply or the review inbox (reusing the review-dialog pattern), automation settings page.
-3. **Phase 4, integrations:** Canvas ICS first (no OAuth), then Gmail ×2, Palomar (provider to be verified with you), Google Calendar two-way via `source_refs`, background sync + `sync_runs`.
-4. **Phase 5:** cross-source reconciliation, daily briefings, reliability testing, backups.
+1. **Phase 2 remainder:** month view, drag to move/resize events, recurring class meetings, notes UI, Windows installer + tray.
+2. **Integrations remainder:** Canvas API, Google Calendar two-way sync via `source_refs`, Gmail push via Pub/Sub, a Palomar connector if it turns out to be Microsoft 365.
+3. **Phase 5:** reliability testing against live Claude and Gmail, prompt tuning on real mail, automated backups.

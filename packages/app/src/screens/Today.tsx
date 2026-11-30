@@ -1,9 +1,12 @@
 import { useMemo } from "react";
-import { CalendarDays, CheckCircle2, Plus } from "lucide-react";
+import { CalendarDays, CheckCircle2, NotebookPen, Plus, Settings as SettingsIcon } from "lucide-react";
+import { Link } from "wouter";
 import { addDays, dueBucket, startOfDay } from "@pc/calendar-core";
 import { Button, Card, EmptyState } from "@pc/ui";
 import { useSession } from "../auth.tsx";
 import { AssignmentRow } from "../components/AssignmentRow.tsx";
+import { BriefingCard, PrioritiesCard } from "../components/Briefing.tsx";
+import { useClassCapture } from "../components/Capture.tsx";
 import { useComposer } from "../components/editors.tsx";
 import { useAssignments, useClasses, useEventRange } from "../data/queries.ts";
 import { fmtFullDate, fmtTime, greeting } from "../lib/format.ts";
@@ -11,6 +14,7 @@ import { fmtFullDate, fmtTime, greeting } from "../lib/format.ts";
 export function Today() {
   const { user } = useSession();
   const composer = useComposer();
+  const capture = useClassCapture();
   const now = new Date();
   const dayStart = useMemo(() => startOfDay(new Date()), []);
   const dayEnd = useMemo(() => addDays(dayStart, 1), [dayStart]);
@@ -27,7 +31,16 @@ export function Today() {
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-6 md:px-8 md:py-10">
-      <header className="mb-8">
+      <header className="relative mb-8">
+        <div className="absolute top-0 right-0 flex gap-1">
+          <Button size="sm" variant="secondary" onClick={() => capture.open()}>
+            <NotebookPen className="size-3.5" />
+            Capture
+          </Button>
+          <Link href="/settings" className="grid size-8 place-items-center rounded-lg text-fg-muted hover:bg-surface-3 md:hidden" aria-label="Settings">
+            <SettingsIcon className="size-4" />
+          </Link>
+        </div>
         <p className="text-[13px] font-medium text-fg-muted">{fmtFullDate(now)}</p>
         <h1 className="mt-1 text-2xl font-semibold tracking-tight md:text-[28px]">
           {greeting(now)}, {user.displayName.split(" ")[0]}
@@ -38,6 +51,11 @@ export function Today() {
           {soon.length} due this week{overdue.length ? ` · ${overdue.length} overdue` : ""}
         </p>
       </header>
+
+      <div className="mb-5 grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
+        <BriefingCard />
+        <PrioritiesCard />
+      </div>
 
       <div className="grid gap-5 lg:grid-cols-[1fr_1.25fr]">
         <Card className="p-2">

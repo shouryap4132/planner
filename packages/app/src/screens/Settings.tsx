@@ -8,6 +8,7 @@ import { useConnection } from "../data/sync.tsx";
 import { syncSummary } from "../shell/AppShell.tsx";
 import { usePlatform } from "../platform.tsx";
 import { useTheme } from "../theme.tsx";
+import { ActivitySection, AutomationSection, ConnectionsSection } from "./AiSettings.tsx";
 
 const THEMES: { value: ThemePreference; label: string; icon: ReactNode }[] = [
   { value: "light", label: "Light", icon: <Sun className="size-4" /> },
@@ -15,15 +16,6 @@ const THEMES: { value: ThemePreference; label: string; icon: ReactNode }[] = [
   { value: "system", label: "System", icon: <Monitor className="size-4" /> },
 ];
 
-/** Planned integrations, shown with honest status. None are connected until Phase 4 ships them. */
-const INTEGRATIONS = [
-  { name: "Main Gmail", detail: "Assignment and schedule emails" },
-  { name: "School Gmail", detail: "Teacher and district announcements" },
-  { name: "Palomar email", detail: "Provider to be verified before setup" },
-  { name: "Poway Canvas (ICS)", detail: "Private feed URL, stored server-side" },
-  { name: "Canvas API", detail: "Optional, richer assignment data" },
-  { name: "Google Calendar", detail: "Optional two-way sync" },
-];
 
 export function Settings() {
   const { user, signOut } = useSession();
@@ -99,19 +91,9 @@ export function Settings() {
         </div>
       </Section>
 
-      <Section title="Integrations" description="Connections are built in Phase 4. Credentials and private feed URLs will be stored encrypted on the server, never in the app.">
-        <div className="divide-y divide-border">
-          {INTEGRATIONS.map((i) => (
-            <div key={i.name} className="flex items-center justify-between py-2.5">
-              <div>
-                <p className="text-sm">{i.name}</p>
-                <p className="text-xs text-fg-muted">{i.detail}</p>
-              </div>
-              <Badge>Not available yet</Badge>
-            </div>
-          ))}
-        </div>
-      </Section>
+      <ConnectionsSection />
+      <AutomationSection />
+      <ActivitySection />
     </div>
   );
 }

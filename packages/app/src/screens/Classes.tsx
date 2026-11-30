@@ -1,7 +1,9 @@
-import { GraduationCap, MapPin, Pencil, Plus, User } from "lucide-react";
+import { GraduationCap, MapPin, Pencil, Plus, User, NotebookPen, Sparkles } from "lucide-react";
 import { Link, useParams } from "wouter";
 import { Button, Card, EmptyState, Spinner } from "@pc/ui";
 import { useComposer } from "../components/editors.tsx";
+import { useClassCapture } from "../components/Capture.tsx";
+import { useCaptures } from "../data/ai.ts";
 import { useAssignments, useClasses } from "../data/queries.ts";
 import { Tasks } from "./Tasks.tsx";
 
@@ -78,6 +80,7 @@ export function ClassDetail() {
   const { id } = useParams<{ id: string }>();
   const classes = useClasses();
   const composer = useComposer();
+  const capture = useClassCapture();
   const c = classes.data?.find((x) => x.id === id);
   if (classes.isPending) return null;
   if (!c) {
@@ -100,6 +103,14 @@ export function ClassDetail() {
           <Button size="icon" variant="ghost" aria-label="Edit class" onClick={() => composer.klass(c)}>
             <Pencil className="size-4" />
           </Button>
+          <Link href={`/assistant/${c.id}`} className="inline-flex h-9 items-center gap-2 rounded-lg px-3 text-sm font-medium text-fg-muted hover:bg-surface-3/70 hover:text-fg">
+            <Sparkles className="size-4" />
+            Ask
+          </Link>
+          <Button onClick={() => capture.open({ classId: c.id })}>
+            <NotebookPen className="size-4" />
+            Capture
+          </Button>
           <Button variant="primary" onClick={() => composer.assignment({ classId: c.id })}>
             <Plus className="size-4" />
             Assignment
@@ -107,6 +118,34 @@ export function ClassDetail() {
         </div>
       </header>
       <Tasks classId={c.id} />
+      <ClassUpdates classId={c.id} />
     </div>
+  );
+}
+
+/** Class history from Class Capture: what was covered, and what Claude understood each time. */
+function ClassUpdates({ classId }: { classId: string }) {
+  const caps = useCaptures(classId);
+  const capture = useClassCapture();
+  const list = caps.data?.filter((c) => c.status !== "failed") ?? [];
+  if (!list.length) return null;
+  return (
+    <section className="mt-8">
+      <h2 className="mb-2 text-[13px] font-semibold">Class updates</h2>
+      <ul className="flex flex-col gap-2">
+        {list.slice(0, 10).map((c) => (
+          <li key={c.id}>
+            <button className="w-full rounded-xl border border-border px-3 py-2 text-left hover:bg-surface-2" onClick={() => capture.open({ captureId: c.id })}>
+              <p className="text-xs text-fg-subtle">
+                {new Date(c.createdAt).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}
+                {c.status === "ready" || c.status === "needs_class" ? " · waiting for your review" : ""}
+              </p>
+              <p className="text-sm">{c.result?.summary ?? c.text}</p>
+              {!!c.result?.topicsCovered.length && <p className="mt-0.5 text-xs text-fg-muted">Covered: {c.result.topicsCovered.join(", ")}</p>}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

@@ -43,3 +43,13 @@ services:
         generateValue: true
       - key: LOG_LEVEL
         value: info
+      # AI and integrations (docs/AI_SETUP.md). Set in the dashboard; never commit values.
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      # Shared secret for POST /v1/cron/tick (an external scheduler wakes the free service).
+      - key: CRON_SECRET
+        generateValue: true

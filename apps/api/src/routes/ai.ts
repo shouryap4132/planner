@@ -245,7 +245,7 @@ export function registerAiRoutes(app: FastifyInstance, engine: AiEngine) {
   // ── Automation settings and activity ──────────────────────────────────────
 
   app.get("/v1/ai/automation", async (req) => (await loadUserSettings(db, uid(req))).automation);
-  app.put("/v1/ai/automation", async (req) => saveAutomation(db, uid(req), parse(automationPatch, req.body)));
+  app.patch("/v1/ai/automation", async (req) => saveAutomation(db, uid(req), parse(automationPatch, req.body)));
 
   app.get("/v1/ai/jobs", async (req) => {
     const rows = await db.select().from(aiJobs).where(eq(aiJobs.userId, uid(req))).orderBy(desc(aiJobs.updatedAt)).limit(50);

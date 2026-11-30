@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Router } from "wouter";
 import { ToastProvider } from "@pc/ui";
 import { AuthGate } from "./auth.tsx";
+import { CaptureProvider } from "./components/Capture.tsx";
 import { ComposerProvider } from "./components/editors.tsx";
 import { ApiProvider } from "./data/api.tsx";
 import { ConflictProvider } from "./data/conflicts.tsx";
@@ -37,9 +38,11 @@ export function App({ platform }: { platform: Platform }) {
                   <OfflineProvider>
                   <SyncProvider>
                     <ComposerProvider>
-                      <Router hook={platform.routerHook}>
-                        <AppShell />
-                      </Router>
+                      <CaptureProvider>
+                        <Router hook={platform.routerHook}>
+                          <AppShell />
+                        </Router>
+                      </CaptureProvider>
                     </ComposerProvider>
                   </SyncProvider>
                   </OfflineProvider>

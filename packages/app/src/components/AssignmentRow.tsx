@@ -39,6 +39,8 @@ export function AssignmentRow({ a, klass, showClass = true }: { a: AssignmentDTO
           )}
           {a.dueAt && <span className={cn(overdue && "font-medium text-danger")}>{fmtDue(a.dueAt)}</span>}
           {a.kind !== "assignment" && <Badge>{a.kind}</Badge>}
+          {!done && a.dueCertainty === "tentative" && <Badge tone="warning">date not confirmed</Badge>}
+          {!done && !a.dueAt && a.dueCertainty === "unknown" && a.source !== "manual" && <Badge>no date yet</Badge>}
         </div>
       </button>
       {a.priority === "high" && !done && <Flag className="mt-1 size-3.5 shrink-0 text-warning" aria-label="High priority" />}

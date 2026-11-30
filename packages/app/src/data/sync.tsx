@@ -28,6 +28,8 @@ export function SyncProvider({ children }: { children: ReactNode }) {
         const keys = new Map<string, readonly unknown[]>();
         for (const c of changes) for (const k of ENTITY_KEYS[c.entity]) keys.set(JSON.stringify(k), k);
         for (const k of keys.values()) void qc.invalidateQueries({ queryKey: k });
+        // AI work (imports, approvals, captures) arrives as record changes; refresh AI views too.
+        if (changes.length) void qc.invalidateQueries({ queryKey: ["ai"] });
       },
       setState,
     );
